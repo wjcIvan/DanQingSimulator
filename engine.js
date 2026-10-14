@@ -108,6 +108,8 @@
     const STATIC_OVERLOAD_DEFAULT_DURATION = 8;
     const THUNDER_SPEAR_DURATION = 8;
     const THUNDER_SPEAR_TICK_INTERVAL = 1;
+    // 引雷针：神雷激化把该目标标记为引雷针，持续 30 秒；再次激化刷新计时。
+    const THUNDER_ROD_DURATION = 30;
     const FLAME_BODY_MAX_STACKS = 12;
     const FLAME_BODY_DURATION = 12;
     const FLAME_BODY_TICK_INTERVAL = 1;
@@ -1052,6 +1054,9 @@
             // 雷霆震击是可刷新的单一状态；generation 用于让刷新前已排入队列的 tick/结束事件失效。
             this.thunderShockState = null;
             this.thunderShockGeneration = 0;
+            // 引雷针到期时间（按目标索引）。神雷激化标记 30s，九霄雷动 5/5 会被处于引雷针状态的目标复制。
+            // 引雷针属贴身机制：仅聚簇目标（索引 < clusterCount）会被标记并参与复制。
+            this.thunderRodExpiresAt = new Array(this.targetCount).fill(-Infinity);
             this.thunderAegisExtraCastExpiresAt = 0;
             this.frostCrystalSpikeArrowCount = 0;
             this.thunderAegisSpearHitCount = 0;
@@ -2151,6 +2156,18 @@
                 // 3/5 的神雷值按每道雷电 +100 结算，本真 3 再提高 100% 累积效率。
                 this.addMeter("thunder", 100 * bolts * this.getThunderMeterEfficiency(), { targetIndex, sourceId: stone.id });
             }
+            // 5/5：九霄雷动会被引雷针复制。本次触发的目标算基础触发，不再自我复制；
+            // 其余处于引雷针状态的聚簇目标各再完整触发一次（含 3/5 的每道雷电 +100 神雷值）。
+            // 引雷针是贴身机制，远处（聚簇外）目标不参与复制。
+            if (stone.rank >= 5) {
+                const meterEfficiency = this.getThunderMeterEfficiency();
+                for (let i = 0; i < this.clusterCount; i++) {
+                    if (i === targetIndex) continue;
+                    if (!(this.thunderRodExpiresAt[i] > this.time)) continue;
+                    this.addDamage((params.damage || 0) * bolts, stone.id, "machine_nine_sky_thunder_copy");
+                    this.addMeter("thunder", 100 * bolts * meterEfficiency, { targetIndex: i, sourceId: stone.id });
+                }
+            }
         }
 
         triggerThunderSpearDot(stone, hits) {
@@ -3062,8 +3079,22 @@
             }
             this.applyAmplifyDamage(element, context);
             if (element === "thunder") {
+                this.markThunderRod(context.targetIndex);
                 this.scheduleThunderAmplifyTicks(context);
             }
+        }
+
+        // 神雷激化会把该目标标记为引雷针，持续 30 秒；再次激化刷新计时。
+        // 引雷针是贴身机制：只标记聚簇目标，远处目标不参与九霄雷动复制。
+        markThunderRod(targetIndex) {
+            if (targetIndex === null || targetIndex === undefined) return;
+            if (targetIndex < 0 || targetIndex >= this.clusterCount) return;
+            this.thunderRodExpiresAt[targetIndex] = this.time + THUNDER_ROD_DURATION;
+            this.addLog("buff", null, `目标${targetIndex} 被标记为引雷针（持续 ${THUNDER_ROD_DURATION}s）`, {
+                buff: "thunder_rod",
+                targetIndex,
+                expireAt: Number((this.time + THUNDER_ROD_DURATION).toFixed(1))
+            });
         }
 
         // 结算内置激化伤害。伤害统一归到内置激化来源，与丹青编成无关。
