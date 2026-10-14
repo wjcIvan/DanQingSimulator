@@ -573,9 +573,11 @@
                 craftStone: item.craftStone || null
             };
             
+            const clusterCount = parseInt(document.getElementById("clusterCount")?.value, 10) || targetCount;
             const engine = new CombatEngine(config, {
                 duration,
                 targetCount,
+                clusterCount,
                 seed: 12345, // 固定种子保证可重复性
                 externalSkillDps
             });
@@ -820,6 +822,7 @@
     }
 
     function runParallelSeason2(combos, iterations, duration, targetCount, externalSkillDps, onProgress, enhancement) {
+        const clusterCount = parseInt(document.getElementById("clusterCount")?.value, 10) || targetCount;
         return new Promise((resolve) => {
             // 主线程在等待期间基本空闲，用满所有核心。
             const threadCount = Math.max(1, navigator.hardwareConcurrency || 4);
@@ -859,7 +862,7 @@
 
                 worker.postMessage({
                     type: "BATCH",
-                    data: { combos: chunk, duration, iterations, targetCount, externalSkillDps, enhancement }
+                    data: { combos: chunk, duration, iterations, targetCount, clusterCount, externalSkillDps, enhancement }
                 });
             });
         });
@@ -1136,6 +1139,7 @@
         const duration = parseInt(document.getElementById("simTime").value, 10) || 60;
         const iterations = parseInt(document.getElementById("simIter").value, 10) || 50;
         const targetCount = parseInt(document.getElementById("targetCount").value, 10) || 1;
+        const clusterCount = parseInt(document.getElementById("clusterCount").value, 10) || targetCount;
         const externalSkillDps = parseFloat(document.getElementById("externalSkillDps")?.value || "150000") || 150000;
         const deck = getSelectedDeck();
         const machineStones = getSelectedMachineStones();
@@ -1166,6 +1170,7 @@
             }, {
                 duration,
                 targetCount,
+                clusterCount,
                 seed: 1000 + i,
                 externalSkillDps,
                 enhancement: { fire: 0.03, ice: 0.03, wood: 0.03, thunder: 0.03 },
@@ -1207,7 +1212,7 @@
             averageCurve.push(count ? Math.round(sum / count) : 0);
         }
 
-        renderOverview({ avgDps, minDps, maxDps, ci95, iterations, targetCount, duration });
+        renderOverview({ avgDps, minDps, maxDps, ci95, iterations, targetCount, clusterCount, duration });
         renderBreakdown(cardMap, iterations, duration);
         renderWarnings(warningSet);
         renderChart(averageCurve);
@@ -1330,7 +1335,8 @@
         document.getElementById("dpsCi").innerText = summary.ci95.toFixed(2);
         document.getElementById("rangeMin").innerText = summary.minDps.toFixed(2);
         document.getElementById("rangeMax").innerText = summary.maxDps.toFixed(2);
-        document.getElementById("simMeta").innerText = `${summary.duration}s · ${summary.targetCount} 目标 · ${summary.iterations} 次`;
+        const clusterText = summary.clusterCount && summary.clusterCount < summary.targetCount ? ` · ${summary.clusterCount}聚簇` : "";
+        document.getElementById("simMeta").innerText = `${summary.duration}s · ${summary.targetCount} 目标${clusterText} · ${summary.iterations} 次`;
 
         const chartBox = document.getElementById("dpsChart").closest('.bg-white');
         if (chartBox) chartBox.classList.remove('hidden');
@@ -2058,6 +2064,48 @@
 
         const targetCount = document.getElementById("targetCount");
         const targetBtns = [1, 2, 3].map(i => document.getElementById("targetBtn" + i));
+        const clusterRow = document.getElementById("clusterRow");
+        const clusterBtnsBox = document.getElementById("clusterBtns");
+        const clusterVal = document.getElementById("clusterVal");
+        const clusterCountInput = document.getElementById("clusterCount");
+        let clusterBtns = [];
+
+        const setClusterCount = (val) => {
+            clusterCountInput.value = val;
+            clusterVal.innerText = val;
+            clusterBtns.forEach((btn) => {
+                const active = parseInt(btn.dataset.value, 10) === val;
+                btn.className = "cluster-btn" + (active ? " active" : "");
+                btn.style.cssText = active
+                    ? "flex:1;padding:6px 0;border-radius:10px;border:2px solid #0d9488;background:#f0fdfa;color:#0d9488;font-weight:900;font-size:13px;cursor:pointer;transition:all 0.15s;"
+                    : "flex:1;padding:6px 0;border-radius:10px;border:2px solid #e2e8f0;background:white;color:#94a3b8;font-weight:900;font-size:13px;cursor:pointer;transition:all 0.15s;";
+            });
+        };
+
+        // 聚簇按钮随目标数动态生成 1..targetCount，最大值显示「全贴」；单目标时整行隐藏。
+        const renderClusterButtons = (targetTotal) => {
+            clusterBtnsBox.innerHTML = "";
+            clusterBtns = [];
+            if (targetTotal < 2) {
+                clusterRow.classList.add("hidden");
+                clusterCountInput.value = 1;
+                clusterVal.innerText = "1";
+                return;
+            }
+            clusterRow.classList.remove("hidden");
+            for (let v = 1; v <= targetTotal; v++) {
+                const btn = document.createElement("button");
+                btn.className = "cluster-btn";
+                btn.dataset.value = v;
+                btn.innerText = v === targetTotal ? "全贴" : String(v);
+                btn.addEventListener("click", () => setClusterCount(v));
+                clusterBtnsBox.appendChild(btn);
+                clusterBtns.push(btn);
+            }
+            // 默认全贴（clusterCount = targetCount），与引擎默认行为一致。
+            setClusterCount(targetTotal);
+        };
+
         const setTargetCount = (val) => {
             targetCount.value = val;
             targetVal.innerText = val;
@@ -2069,6 +2117,7 @@
                     ? "flex:1;padding:8px 0;border-radius:10px;border:2px solid #8b5cf6;background:#f5f3ff;color:#7c3aed;font-weight:900;font-size:14px;cursor:pointer;transition:all 0.15s;"
                     : "flex:1;padding:8px 0;border-radius:10px;border:2px solid #e2e8f0;background:white;color:#94a3b8;font-weight:900;font-size:14px;cursor:pointer;transition:all 0.15s;";
             });
+            renderClusterButtons(val);
         };
         targetBtns.forEach((btn) => {
             btn.addEventListener("click", () => setTargetCount(parseInt(btn.dataset.value, 10)));

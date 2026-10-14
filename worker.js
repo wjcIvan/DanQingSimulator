@@ -4,7 +4,7 @@ importScripts('data.js', 'engine.js');
 const PROGRESS_BATCH = 50;
 
 function runBatch(data) {
-  const { combos, duration, iterations, targetCount, externalSkillDps, enhancement } = data;
+  const { combos, duration, iterations, targetCount, clusterCount, externalSkillDps, enhancement } = data;
   const results = [];
   let pending = 0;
 
@@ -24,6 +24,7 @@ function runBatch(data) {
       const engine = new self.Engine.CombatEngine(config, {
         duration,
         targetCount,
+        clusterCount: clusterCount || targetCount,
         seed: 1000 + iter,
         externalSkillDps,
         enhancement

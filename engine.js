@@ -1023,6 +1023,9 @@
             const config = Array.isArray(deckConfig) ? { deck: deckConfig } : (deckConfig || {});
             this.duration = Math.max(1, Number(options.duration) || 60);
             this.targetCount = Math.max(1, Number(options.targetCount) || 1);
+            // 聚簇目标数：贴身机制（雷霆震击互相伤害、震击爆炸及其神雷值累计）只作用于聚簇目标；
+            // 有射程机制（连锁闪电、五雷珠、激化）仍作用于全部目标。默认等于 targetCount（无聚簇区分）。
+            this.clusterCount = Math.max(1, Math.min(this.targetCount, Number(options.clusterCount) || this.targetCount));
             this.seed = Number(options.seed) || Math.floor(Math.random() * 2147483647);
             this.externalSkillDps = Math.max(0, Number(options.externalSkillDps) || 0);
             this.rng = createRng(this.seed);
@@ -2184,8 +2187,11 @@
             state.active = false;
             if (stone.rank < 5) return;
             const params = stone.params;
-            this.addDamage((params.burstDamage || 0) * this.targetCount, stone.id, "machine_thunder_shock_burst");
-            this.addMeter("thunder", 500 * this.getThunderMeterEfficiency(), stone.id);
+            // 震击爆炸是聚簇周围的范围伤害，只结算聚簇目标；+500 神雷值也只喂给聚簇目标池。
+            this.addDamage((params.burstDamage || 0) * this.clusterCount, stone.id, "machine_thunder_shock_burst");
+            for (let i = 0; i < this.clusterCount; i++) {
+                this.addMeter("thunder", 500 * this.getThunderMeterEfficiency(), { sourceId: stone.id, targetIndex: i });
+            }
             this.addLog("event", stone.id, reason === "refresh"
                 ? "神雷激化再次触发：旧静电震击提前结束并立即爆炸"
                 : "静电震击结束并发生爆炸", {
@@ -2212,7 +2218,8 @@
                 expiresAt: this.time + duration
             };
             // 1/5 就打「目标 + 周围 1 名」，3/5 再额外命中 1 名。
-            const targets = Math.min(this.targetCount, stone.rank >= 3 ? 3 : 2);
+            // 震击是贴身互相伤害，只作用于聚簇目标（clusterCount），远处目标吃不到。
+            const targets = Math.min(this.clusterCount, stone.rank >= 3 ? 3 : 2);
             for (let delay = interval; delay <= duration + 1e-9; delay += interval) {
                 this.scheduleEvent(this.time + delay, () => {
                     if (!this.thunderShockState?.active

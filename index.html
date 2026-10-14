@@ -954,6 +954,15 @@
                                     <button id="targetBtn3" class="target-btn" data-value="3" style="flex:1;padding:8px 0;border-radius:10px;border:2px solid #e2e8f0;background:white;color:#94a3b8;font-weight:900;font-size:14px;cursor:pointer;transition:all 0.15s;">三</button>
                                 </div>
                                 <input type="hidden" id="targetCount" value="1">
+                                <div id="clusterRow" class="mt-2 hidden">
+                                    <div class="slider-tech-label !mb-1 flex items-center justify-between">
+                                        <span class="text-[12px] font-black text-slate-400 uppercase">聚簇数量</span>
+                                        <span class="val-display !py-0.5 !px-1.5 !text-xs" style="color:#0d9488;background:#f0fdfa;border-color:#99f6e4"><span id="clusterVal">1</span>贴</span>
+                                    </div>
+                                    <div class="flex gap-2" id="clusterBtns"></div>
+                                    <div class="mt-1 text-[11px] font-bold text-slate-400">聚簇目标一起吃震击互相伤害/爆炸，远处目标只吃闪电</div>
+                                </div>
+                                <input type="hidden" id="clusterCount" value="1">
                             </div>
                             <div class="dashboard-item">
                                 <div class="slider-tech-label !mb-1.5 flex items-center justify-between">
