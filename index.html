@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>丹青模拟器S4</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <title>天工机巧盘模拟器 S5·雾隐长生</title>
+    <script src="lib/tailwindcss.js"></script>
     <script src="lib/chart.js"></script>
         <!-- Microsoft Clarity -->
     <script type="text/javascript">
@@ -18,14 +18,8 @@
         :root {
             color-scheme: light;
             --bg: #f8fafc;
-            --panel: rgba(255,255,255,.92);
             --ink: #0f172a;
-            --muted: #64748b;
             --line: rgba(148,163,184,.20);
-            --fire: #ef4444;
-            --ice: #06b6d4;
-            --wood: #16a34a;
-            --thunder: #8b5cf6;
         }
         * { box-sizing: border-box; }
         body {
@@ -37,76 +31,6 @@
                 radial-gradient(circle at top right, rgba(14,165,233,.10), transparent 28%),
                 var(--bg);
         }
-        .shell {
-            max-width: 1500px;
-            margin: 0 auto;
-            padding: 28px;
-        }
-        .hero, .panel, .element-section, .stat-card {
-            background: var(--panel);
-            border: 1px solid var(--line);
-            box-shadow: 0 18px 40px rgba(15, 23, 42, 0.06);
-            backdrop-filter: blur(10px);
-        }
-        .hero {
-            border-radius: 28px;
-            padding: 28px;
-            display: flex;
-            justify-content: space-between;
-            gap: 20px;
-            align-items: flex-start;
-        }
-        .hero h1 {
-            margin: 0 0 10px;
-            font-size: 34px;
-            font-weight: 900;
-            letter-spacing: -.03em;
-        }
-        .hero p {
-            margin: 0;
-            color: var(--muted);
-            line-height: 1.7;
-        }
-        .hero-notes {
-            min-width: 280px;
-            border-radius: 22px;
-            padding: 18px 20px;
-            background: linear-gradient(135deg, rgba(99,102,241,.08), rgba(14,165,233,.06));
-        }
-        .layout {
-            margin-top: 24px;
-            display: grid;
-            grid-template-columns: minmax(560px, 1.15fr) minmax(420px, .85fr);
-            gap: 22px;
-        }
-        .panel {
-            border-radius: 26px;
-            padding: 22px;
-        }
-        .toolbar {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-            align-items: center;
-            justify-content: space-between;
-            margin-bottom: 18px;
-        }
-        .toolbar-actions, .toolbar-summary { display: flex; gap: 10px; flex-wrap: wrap; }
-        .pill, .toolbar button {
-            border: 1px solid var(--line);
-            background: white;
-            color: var(--ink);
-            border-radius: 999px;
-            padding: 10px 14px;
-            font-weight: 700;
-            cursor: pointer;
-        }
-        .toolbar button.primary {
-            background: linear-gradient(135deg, #4f46e5, #7c3aed);
-            color: white;
-            border: none;
-        }
-        .card-grid { display: grid; gap: 0; }
         .card-box {
             position: relative;
             min-height: 128px;
@@ -148,10 +72,12 @@
         .race-ice { border-left: 4px solid #06b6d4; }
         .race-wood { border-left: 4px solid #16a34a; }
         .race-thunder { border-left: 4px solid #8b5cf6; }
+        .race-general { border-left: 4px solid #f59e0b; }
         .tag-fire { background-color: #fef2f2; color: #dc2626; }
         .tag-ice { background-color: #ecfeff; color: #0891b2; }
         .tag-wood { background-color: #ecfdf5; color: #16a34a; }
         .tag-thunder { background-color: #f5f3ff; color: #7c3aed; }
+        .tag-general { background-color: #fffbeb; color: #b45309; }
         .race-section {
             display: grid;
             grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
@@ -164,41 +90,17 @@
             gap: 1rem;
             margin-bottom: 1rem;
         }
-        .craft-page-grid {
-            display: inline-grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 1rem;
-            align-items: start;
-            justify-content: start;
-            width: calc((100% * 4 - 1rem) / 5);
+        /* 灵蕴与匠心石区域：卡片宽度与机巧石一致（沿用 5 列轨道，每行 4 个） */
+        #lingyunSkillGrid,
+        #elementCraftGrid,
+        #craftStoneGrid {
+            margin-bottom: 1rem;
         }
-        .craft-pair-column {
-            display: grid;
-            gap: 1rem;
-            align-content: start;
-        }
-        .craft-branch-row {
-            display: grid;
-            grid-template-columns: 60px minmax(0, 1fr) 38px;
-            gap: 0.75rem;
-            align-items: center;
-        }
-        .craft-branch-copy {
-            margin: 0.35rem 0 0;
-            color: #475569;
-            font-size: 11px;
-            line-height: 1.5;
-        }
-        .race-title {
-            grid-column: 1 / -1;
-            font-size: 0.85rem;
-            font-weight: 900;
-            color: #475569;
-            letter-spacing: 0.05em;
-            text-transform: uppercase;
-            padding-bottom: 0.75rem;
-            margin-bottom: 0.5rem;
-            border-bottom: 1px solid #e2e8f0;
+        /* 灵蕴与匠心石统一卡片高度 */
+        #lingyunSkillGrid .card-box,
+        #elementCraftGrid .card-box,
+        #craftStoneGrid .card-box {
+            min-height: 128px;
         }
         .selected-badge {
             position: absolute;
@@ -359,109 +261,6 @@
         .card-copy .upgrade-line {
             color: #4338ca;
             font-weight: 700;
-        }
-        .mechanic-list {
-            display: flex;
-            gap: 6px;
-            flex-wrap: wrap;
-            margin-top: 8px;
-        }
-        .mechanic-list span {
-            background: rgba(226,232,240,.55);
-            color: #475569;
-            padding: 4px 8px;
-            font-size: 10px;
-            border-radius: 999px;
-            font-weight: 800;
-        }
-        .fee-warning {
-            background: #ef4444 !important;
-            color: white !important;
-            animation: fee-shake 0.5s ease-in-out infinite, fee-glow 1.5s ease-in-out infinite;
-        }
-        @keyframes fee-shake {
-            0%,100% { transform: translateX(0); }
-            25% { transform: translateX(-2px); }
-            75% { transform: translateX(2px); }
-        }
-        @keyframes fee-glow {
-            0%,100% { box-shadow: 0 0 5px #ef4444; }
-            50% { box-shadow: 0 0 20px #ef4444; }
-        }
-        .card-controls label {
-            display: flex;
-            justify-content: space-between;
-            color: var(--muted);
-            font-size: 13px;
-            font-weight: 700;
-        }
-        input[type="range"] { width: 100%; accent-color: #6366f1; }
-        .controls-grid {
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0,1fr));
-            gap: 12px;
-            margin-bottom: 16px;
-        }
-        .field {
-            display: grid;
-            gap: 8px;
-        }
-        .field label {
-            font-size: 13px;
-            font-weight: 800;
-            color: var(--muted);
-        }
-        .field input {
-            width: 100%;
-            border-radius: 16px;
-            border: 1px solid rgba(148,163,184,.26);
-            background: white;
-            padding: 12px 14px;
-            font-size: 15px;
-            font-weight: 700;
-            color: var(--ink);
-        }
-        .stats-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0,1fr));
-            gap: 12px;
-            margin-bottom: 18px;
-        }
-        .stat-card {
-            border-radius: 20px;
-            padding: 18px;
-        }
-        .stat-card span {
-            display: block;
-            font-size: 12px;
-            color: var(--muted);
-            font-weight: 800;
-            margin-bottom: 8px;
-            text-transform: uppercase;
-            letter-spacing: .06em;
-        }
-        .stat-card strong {
-            display: block;
-            font-size: 30px;
-            font-weight: 900;
-            letter-spacing: -.03em;
-        }
-        .stat-card small {
-            color: var(--muted);
-            font-size: 12px;
-        }
-        .chart-box {
-            height: 290px;
-            border-radius: 22px;
-            border: 1px solid var(--line);
-            background: linear-gradient(180deg, rgba(255,255,255,.98), rgba(248,250,252,.9));
-            padding: 14px;
-        }
-        .detail-grid {
-            margin-top: 18px;
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0,1fr));
-            gap: 14px;
         }
         .detail-card {
             border-radius: 20px;
@@ -876,24 +675,14 @@
         }
         @media (min-width: 1280px) {
             .machine-race-section { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-            .craft-page-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-        }
-        @media (max-width: 1200px) {
-            .layout { grid-template-columns: 1fr; }
         }
         @media (max-width: 720px) {
-            .shell { padding: 16px; }
-            .hero { flex-direction: column; padding: 18px; border-radius: 22px; }
-            .hero-notes { min-width: 0; width: 100%; }
-            .panel { padding: 16px; border-radius: 20px; }
             .glass-panel { padding: 16px !important; border-radius: 24px; }
             .lab-dashboard { gap: 12px; margin-bottom: 18px; }
             .dashboard-item { padding: 10px 12px; }
             .slider-tech-label { flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
-            .controls-grid, .stats-grid, .detail-grid { grid-template-columns: 1fr; }
             .race-section,
-            .machine-race-section,
-            .craft-page-grid {
+            .machine-race-section {
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
                 gap: 0.75rem;
                 margin-bottom: 1.5rem;
@@ -923,7 +712,7 @@
                     <div class="flex-1 min-w-0">
                         <div class="mb-4 px-2 flex items-center gap-2">
                             <span class="w-2 h-2 bg-indigo-500 rounded-full animate-pulse"></span>
-                            <h1 class="text-xl sm:text-2xl font-black tracking-tight text-slate-800 leading-none">丹青模拟器S4</h1>
+                            <h1 class="text-xl sm:text-2xl font-black tracking-tight text-slate-800 leading-none">天工机巧盘模拟器 <span class="text-indigo-600">S5·雾隐长生</span></h1>
                         </div>
 
                         <div class="lab-dashboard">
@@ -964,47 +753,8 @@
                                 </div>
                                 <input type="hidden" id="clusterCount" value="1">
                             </div>
-                            <div class="dashboard-item">
-                                <div class="slider-tech-label !mb-1.5 flex items-center justify-between">
-                                    <span class="text-[13px] font-black text-slate-400 uppercase">职业/法宝秒伤</span>
-                                    <span class="val-display !py-0.5 !px-1.5 !text-sm"><span id="externalDpsVal">150000</span></span>
-                                </div>
-                                <input id="externalSkillDps" type="number" min="0" value="150000" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-black text-slate-700">
-                                <div class="mt-2 text-[11px] font-bold text-slate-400">3级天雷护佑 按 秒伤 × 10s × 5% 计算</div>
-                            </div>
+                            
                         </div>
-
-                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 px-2">
-                            <h2 class="font-black text-slate-800 flex items-center gap-2">
-                                <span class="w-2 h-2 bg-indigo-500 rounded-full animate-pulse"></span>
-                                丹青编成
-                                <span id="feeLabel" class="ml-2 text-[15px] px-2 py-0.5 rounded-full font-black bg-emerald-50 text-emerald-600 border border-emerald-100 uppercase">0 / 15 费</span>
-                            </h2>
-                            <div class="flex flex-wrap gap-3">
-                                <div class="flex p-1 bg-slate-200/50 rounded-xl">
-                                    <button id="fullDeck" class="px-3 py-1.5 text-[13px] font-black text-slate-600 hover:text-indigo-600 hover:bg-white rounded-lg transition-all">全选</button>
-                                    <button data-element="fire" class="element-select-btn px-3 py-1.5 text-[13px] font-black text-red-500 hover:bg-white rounded-lg transition-all">火</button>
-                                    <button data-element="ice" class="element-select-btn px-3 py-1.5 text-[13px] font-black text-cyan-600 hover:bg-white rounded-lg transition-all">冰</button>
-                                    <button data-element="wood" class="element-select-btn px-3 py-1.5 text-[13px] font-black text-emerald-600 hover:bg-white rounded-lg transition-all">木</button>
-                                    <button data-element="thunder" class="element-select-btn px-3 py-1.5 text-[13px] font-black text-violet-600 hover:bg-white rounded-lg transition-all">雷</button>
-                                    <button id="clearDeck" class="px-3 py-1.5 text-[13px] font-black text-slate-600 hover:text-red-500 hover:bg-white rounded-lg transition-all">重置</button>
-                                </div>
-                                <div class="flex p-1 bg-slate-200/50 rounded-xl items-center">
-                                    <span class="px-2 text-[11px] font-black text-slate-400 uppercase tracking-tighter">★</span>
-                                    <div class="flex gap-0.5">
-                                        <button data-star="0" class="star-batch-btn w-7 h-7 flex items-center justify-center text-[11px] font-black text-slate-500 hover:bg-white hover:text-indigo-600 rounded-lg transition-all">0</button>
-                                        <button data-star="1" class="star-batch-btn w-7 h-7 flex items-center justify-center text-[11px] font-black text-slate-500 hover:bg-white hover:text-indigo-600 rounded-lg transition-all">1</button>
-                                        <button data-star="2" class="star-batch-btn w-7 h-7 flex items-center justify-center text-[11px] font-black text-slate-500 hover:bg-white hover:text-indigo-600 rounded-lg transition-all">2</button>
-                                        <button data-star="3" class="star-batch-btn w-7 h-7 flex items-center justify-center text-[11px] font-black text-slate-500 hover:bg-white hover:text-indigo-600 rounded-lg transition-all">3</button>
-                                        <button data-star="4" class="star-batch-btn w-7 h-7 flex items-center justify-center text-[11px] font-black text-slate-500 hover:bg-white hover:text-indigo-600 rounded-lg transition-all">4</button>
-                                        <button data-star="5" class="star-batch-btn w-7 h-7 flex items-center justify-center text-[11px] font-black text-slate-500 hover:bg-white hover:text-indigo-600 rounded-lg transition-all">5</button>
-                                        <button data-star="6" class="star-batch-btn w-7 h-7 flex items-center justify-center text-[11px] font-black text-slate-500 hover:bg-white hover:text-indigo-600 rounded-lg transition-all">6</button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div id="cardGrid"></div>
 
                         <section class="mt-8">
                             <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 px-2">
@@ -1038,28 +788,15 @@
                         </section>
 
                         <section class="mt-8">
-                            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 px-2">
+                            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4 px-2">
                                 <h2 class="font-black text-slate-800 flex items-center gap-2">
-                                    <span class="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></span>
-                                    匠心石
+                                    <span class="w-2 h-2 bg-indigo-500 rounded-full animate-pulse"></span>
+                                    灵蕴与匠心石
                                 </h2>
-                                <div class="flex flex-wrap gap-3">
-                                    <div class="flex p-1 bg-slate-200/50 rounded-xl">
-                                        <button id="fullCraftStones" class="px-3 py-1.5 text-[13px] font-black text-slate-600 hover:text-indigo-600 hover:bg-white rounded-lg transition-all">全选</button>
-                                        <button id="clearCraftStones" class="px-3 py-1.5 text-[13px] font-black text-slate-600 hover:text-red-500 hover:bg-white rounded-lg transition-all">重置</button>
-                                    </div>
-                                    <div class="flex p-1 bg-slate-200/50 rounded-xl items-center">
-                                        <span class="px-2 text-[11px] font-black text-slate-400 uppercase tracking-tighter">★</span>
-                                        <div class="flex gap-0.5">
-                                            <button data-star="0" class="craft-star-batch-btn w-7 h-7 flex items-center justify-center text-[11px] font-black text-slate-500 hover:bg-white hover:text-indigo-600 rounded-lg transition-all">0</button>
-                                            <button data-star="1" class="craft-star-batch-btn w-7 h-7 flex items-center justify-center text-[11px] font-black text-slate-500 hover:bg-white hover:text-indigo-600 rounded-lg transition-all">1</button>
-                                            <button data-star="2" class="craft-star-batch-btn w-7 h-7 flex items-center justify-center text-[11px] font-black text-slate-500 hover:bg-white hover:text-indigo-600 rounded-lg transition-all">2</button>
-                                            <button data-star="3" class="craft-star-batch-btn w-7 h-7 flex items-center justify-center text-[11px] font-black text-slate-500 hover:bg-white hover:text-indigo-600 rounded-lg transition-all">3</button>
-                                        </div>
-                                    </div>
-                                </div>
                             </div>
-                            <div id="craftStoneGrid"></div>
+                            <div id="lingyunSkillGrid" class="race-section"></div>
+                            <div id="elementCraftGrid" class="race-section"></div>
+                            <div id="craftStoneGrid" class="race-section"></div>
                         </section>
                     </div>
 
@@ -1206,10 +943,6 @@
                                     </div>
                                     <div class="grid grid-cols-2 gap-4 mb-4">
                                         <div>
-                                            <label class="block text-[11px] font-bold text-slate-400 uppercase mb-1">丹青费用</label>
-                                            <input type="number" id="bfMaxCost" value="15" class="w-full border-b font-bold py-1 outline-none text-purple-600 focus:border-purple-400 bg-transparent">
-                                        </div>
-                                        <div>
                                             <label class="block text-[11px] font-bold text-slate-400 uppercase mb-1">演算轮次</label>
                                             <input type="number" id="bfIter" value="20" class="w-full border-b font-bold py-1 outline-none text-purple-600 focus:border-purple-400 bg-transparent">
                                         </div>
@@ -1308,9 +1041,40 @@
         </div>
     </div>
 
-    <script src="data.js"></script>
     <script src="stone_inventory.js"></script>
     <script src="engine.js"></script>
+    <script src="engine/machine-stones/frost-surge.js"></script>
+    <script src="engine/machine-stones/frost-shatter.js"></script>
+    <script src="engine/machine-stones/frost-rain.js"></script>
+    <script src="engine/machine-stones/frost-crystal-spike.js"></script>
+    <script src="engine/machine-stones/cold-tide.js"></script>
+    <script src="engine/machine-stones/fire-meteor.js"></script>
+    <script src="engine/machine-stones/scarlet-ring.js"></script>
+    <script src="engine/machine-stones/blazing-land.js"></script>
+    <script src="engine/machine-stones/flame-body.js"></script>
+    <script src="engine/machine-stones/fireburst.js"></script>
+    <script src="engine/machine-stones/rotten-gale.js"></script>
+    <script src="engine/machine-stones/paper-forest.js"></script>
+    <script src="engine/machine-stones/wood-dice.js"></script>
+    <script src="engine/machine-stones/wood-spirit.js"></script>
+    <script src="engine/machine-stones/earth-rift.js"></script>
+    <script src="engine/machine-stones/thunder-spear.js"></script>
+    <script src="engine/machine-stones/thunder-shock.js"></script>
+    <script src="engine/machine-stones/five-thunder-orb.js"></script>
+    <script src="engine/machine-stones/thunder-guard.js"></script>
+    <script src="engine/machine-stones/nine-sky-thunder.js"></script>
+    <script src="engine/craft-stones/catalyst.js"></script>
+    <script src="engine/craft-stones/insight.js"></script>
+    <script src="engine/craft-stones/summon.js"></script>
+    <script src="engine/craft-stones/resonance.js"></script>
+    <script src="engine/craft-stones/fire-melt.js"></script>
+    <script src="engine/craft-stones/ice-snow.js"></script>
+    <script src="engine/craft-stones/wood-bloom.js"></script>
+    <script src="engine/craft-stones/thunder-verse.js"></script>
+    <script src="engine/lingyun-skills/blazing-skyfire.js"></script>
+    <script src="engine/lingyun-skills/frost-glory.js"></script>
+    <script src="engine/lingyun-skills/verdant-life.js"></script>
+    <script src="engine/lingyun-skills/thunder-aegis.js"></script>
     <script src="ui.js"></script>
 </body>
 </html>

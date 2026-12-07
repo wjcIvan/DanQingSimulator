@@ -1,6 +1,10 @@
 (function () {
-    const { CARD_DEFS, MACHINE_STONE_DEFS, CRAFT_STONE_DEFS } = window.Data;
-    const { CombatEngine } = window.Engine;
+    const Engine = window.Engine;
+    const { CombatEngine } = Engine;
+    const MACHINE_STONE_DEFS = Engine.getMachineStoneDefs();
+    const CRAFT_STONE_DEFS = Engine.getCraftStoneDefs();
+    const LINGYUN_SKILL_DEFS = Engine.getLingyunSkillDefs();
+    let selectedLingyunSkill = "blazing-skyfire";
 
     const ELEMENT_META = {
         fire: { title: "火", chip: "天火", border: "race-fire", tag: "tag-fire", text: "text-red-500" },
@@ -9,7 +13,6 @@
         thunder: { title: "雷", chip: "神雷", border: "race-thunder", tag: "tag-thunder", text: "text-violet-600" }
     };
 
-    const selected = new Map();
     const selectedMachineStones = new Map();
     const selectedCraftStones = new Set();
     const selectedCraftStoneLevels = new Map();
@@ -48,14 +51,9 @@
     };
 
     function initDefaults() {
-        selected.clear();
         selectedMachineStones.clear();
         selectedCraftStones.clear();
         selectedCraftStoneLevels.clear();
-    }
-
-    function getSelectedDeck() {
-        return Array.from(selected.values());
     }
 
     function getSelectedMachineStones() {
@@ -69,141 +67,49 @@
         }, 0);
     }
 
-    function getTotalFee() {
-        return getSelectedDeck().reduce((sum, item) => {
-            const card = CARD_DEFS.find(entry => entry.id === item.id);
-            return sum + (card ? card.fee : 0);
-        }, 0);
-    }
-
-    function formatValue(value, digits = 0) {
-        if (typeof value !== "number" || Number.isNaN(value)) return value;
-        return digits > 0 ? value.toFixed(digits) : Math.round(value).toString();
-    }
-
-    function describeCardAtLevel(card, level) {
-        const p = window.Data.resolveCardParams(card, level);
-        switch (card.id) {
-            case "scarlet-ant":
-                return `造成伤害时，引燃最多 ${p.maxTargets} 名敌人，附加可叠层燃烧：每 ${formatValue(p.burnTickInterval)} 秒造成 ${formatValue(p.burnDamage)} 天火伤害，持续 ${formatValue(p.burnDuration)} 秒。燃烧最多 ${formatValue(p.burnMaxStacks)} 层，每额外 1 层基础伤害提高 ${formatValue(p.extraLayerBonus * 100)}%。`;
-            case "fierce-tiger":
-                return `燃烧造成伤害时累加 ${formatValue(p.burnMeterGain)} 天火值；触发爆燃时累加 ${formatValue(p.combustMeterGain)} 天火值；天火值达到 ${formatValue(p.triggerThreshold)} 时触发天火激化；\n\n天火激化：火焰持续灼烧目标的身躯，在 10 秒内每 2 秒受到 39181 天火伤害。`;
-            case "sui-shou":
-                return `燃烧生效频率提高 ${formatValue(p.tickRateBonus * 100)}%；燃烧造成伤害时有 ${formatValue(p.extraStackChance * 100)}% 概率额外叠加 1 层，且不会重置持续时间。`;
-            case "two-tail-fox":
-                return `每次尝试添加或叠加燃烧时，立刻造成 ${formatValue(p.procDamage)} 天火伤害。`;
-            case "six-tail-fox":
-                return `燃烧叠加至 ${formatValue(p.threshold)} 层以上时，${formatValue(p.delay, 1)} 秒后触发爆燃：引爆额外燃烧层数并将燃烧重置为 1 层，每引爆 1 层造成 ${formatValue(p.damagePerExtraLayer)} 天火伤害。`;
-            case "yan-hong":
-                return `释放技能时发射 1 枚冰箭，造成 ${formatValue(p.arrowDamage)} 玄冰伤害，每枚冰箭至多命中 ${formatValue(p.arrowTargets)} 名敌人（${formatValue(p.cooldown)} 秒内置冷却）。`;
-            case "shangguan-ce":
-                return `冰箭命中累加 ${formatValue(p.arrowMeterGain)} 玄冰值；碎裂伤害对所有目标各累加 ${formatValue(p.shatterMeterGain)}；玄冰风暴总计累加 ${formatValue(p.stormMeterGain)}；达到 ${formatValue(p.triggerThreshold)} 时触发玄冰激化；\n\n玄冰激化：寒冰在目标体内逐渐凝结，立刻受到 43534 玄冰伤害并使其移动速度降低 70%，持续 2 秒。效果结束时目标再次受到 85327 玄冰伤害并被寒冰冻结，持续 2 秒。`;
-            case "wen-min":
-                return `冰箭伤害提高 ${formatValue(p.arrowDamageBonus * 100)}%；战斗中每经过 ${formatValue(p.volleyCooldown)} 秒，召唤 ${formatValue(p.volleyArrows)} 枚冰箭攻击敌人，每枚至多命中 ${formatValue(p.arrowTargets)} 名敌人。`;
-            case "zuo-gui":
-                return `冰箭和玄冰风暴伤害提高 ${formatValue(p.damageBonus * 100)}%；命中时有 ${formatValue(p.shatterChance * 100)}% 概率碎裂，对目标及周围所有敌人造成 ${formatValue(p.shatterDamage)} 玄冰伤害。`;
-            case "qi-hao":
-                return `召唤冰霜元素施放玄冰风暴，造成 ${formatValue(p.stormDamage)} 玄冰伤害；冰箭造成伤害时，玄冰风暴冷却缩短 ${formatValue(p.cooldownReductionPerArrowHit)} 秒（${formatValue(p.cooldown)} 秒内置冷却）。`;
-            case "folding-fan":
-                return `每 ${formatValue(p.interval)} 秒触发脉冲，对周围敌人造成 ${formatValue(p.pulseDamage)} 苍木伤害。`;
-            case "cool-pearl":
-                return `脉冲命中敌人时累加 ${formatValue(p.meterGain)} 苍木值；达到 ${formatValue(p.triggerThreshold)} 时触发苍木激化；\n\n苍木激化：目标持续受到猛毒效果影响，每 1 秒受到 24916 苍木伤害，持续 9 秒，苍木激化每造成 3 次伤害时，触发苍木激化·绽放造成 72108 苍木伤害并被眩晕 0.5 秒。`;
-            case "sacred-wood-dice":
-                return `脉冲造成伤害时，在 ${formatValue(p.echoDuration)} 秒内额外造成 ${formatValue(p.echoDamage)} 苍木伤害；进入战斗的 ${formatValue(p.openingPulseWindow)} 秒内总计额外触发 ${formatValue(p.openingPulseTimes)} 次脉冲。`;
-            case "lin-feng":
-                return `脉冲伤害提高 ${formatValue(p.damageBonus * 100)}%，每额外命中 1 名敌人该增幅降低 ${formatValue(p.reductionPerExtraEnemy * 100, 1)}%。`;
-            case "liu-he-mirror":
-                return `折扇的脉冲间隔缩短 ${formatValue(p.intervalReduction, 1)} 秒；脉冲触发时，2 秒内以 ${formatValue(p.extraPulseEfficiency * 100)}% 效能额外触发 ${formatValue(p.extraPulseCount)} 次脉冲。`;
-            case "thunder-banner":
-                return `造成伤害时触发连锁闪电，对最多 ${formatValue(p.maxEnemyTargets)} 名敌人造成 ${formatValue(p.chainDamage)} 神雷伤害（${formatValue(p.cooldown)} 秒内置冷却）。`;
-            case "zi-xiao-gourd":
-                return `连锁闪电命中敌人时累加 ${formatValue(p.meterGain)} 神雷值；达到 ${formatValue(p.triggerThreshold)} 时触发神雷激化；\n\n神雷激化：立刻造成 93805 神雷伤害并削减目标 100 体力，随后添加神雷激化效果，持续 30 秒。当任意敌人触发神雷激化效果时，所有受到神雷激化效果影响的敌人会再次承受伤害和削减体力效果。`;
-            case "thunder-crystal":
-                return `连锁闪电使目标进入静电过载，${formatValue(p.duration)} 秒内总计受到 ${formatValue(p.totalDamage)} 神雷伤害。`;
-            case "chain-lightning-wall":
-                return `连锁闪电伤害提高 ${formatValue(p.damageBonus * 100)}%；每额外命中 1 名敌人，伤害再提高 ${formatValue(p.extraEnemyBonus * 100)}%。`;
-            case "purple-dragon":
-                return `连锁闪电有 ${formatValue(p.extraTriggerChance * 100)}% 概率额外触发 1 次；进入战斗及其后每 ${formatValue(p.frenzyInterval)} 秒，连锁闪电转化为狂雷：以 ${formatValue(p.frenzyEfficiency * 100)}% 效能连续释放 ${formatValue(p.frenzyCount)} 次。`;
-            default:
-                return card.baseEffectText;
-        }
-    }
-
-    function renderCards() {
-        const grid = document.getElementById("cardGrid");
-        const sections = Object.keys(ELEMENT_META).map(element => {
-            const meta = ELEMENT_META[element];
-            const cards = CARD_DEFS.filter(card => card.element === element);
-            return `
-                <div class="race-section">
-                    ${cards.map(card => renderCard(card, meta)).join("")}
-                </div>
-            `;
-        }).join("");
-        grid.innerHTML = sections;
-        CARD_DEFS.forEach(card => {
-            if (selected.has(card.id)) updateLevel(card.id, selected.get(card.id).level, true);
-            else {
-                const slider = document.querySelector(`#star-ui-${card.id} input`);
-                if (slider) slider.style.backgroundSize = "100% 100%";
-            }
-        });
-    }
-
     function suppressCardHover(node) {
         if (!node) return;
         node.classList.add("hover-suppressed");
         node.addEventListener("mouseleave", () => node.classList.remove("hover-suppressed"), { once: true });
     }
 
-    function renderCard(card, meta) {
-        const picked = selected.get(card.id);
-        const level = picked ? picked.level : 6;
-        const active = Boolean(picked);
-        const effectText = describeCardAtLevel(card, level);
-        return `
-            <div id="card-anchor-${card.id}" class="card-box rounded-2xl ${meta.border} relative ${active ? "selected" : ""}" onclick="UI.toggleCard('${card.id}')">
+    function renderLingyunSkills() {
+        const grid = document.getElementById("lingyunSkillGrid");
+        if (!grid) return;
+        grid.innerHTML = LINGYUN_SKILL_DEFS.map(skill => {
+            const active = skill.id === selectedLingyunSkill;
+            const meta = ELEMENT_META[skill.element];
+            return `<div class="card-box rounded-2xl ${meta.border} relative ${active ? "selected" : ""}" data-lingyun-skill="${skill.id}">
                 ${active ? `<div class="selected-badge">✓</div>` : ""}
                 <div class="w-full">
                     <div class="flex justify-between items-center mb-1">
                         <div class="flex items-center gap-2 overflow-hidden">
-                            <span class="text-[16px] font-black text-slate-800 tracking-tight leading-none truncate">${card.name}</span>
+                            <span class="text-[16px] font-black text-slate-800 tracking-tight leading-none truncate">${skill.name}</span>
                             <span class="text-[11px] font-black px-2 py-0.5 rounded-md ${meta.tag} shrink-0">${meta.title}</span>
                         </div>
-                        <div class="flex flex-col items-end shrink-0 ml-2">
-                            <span class="text-[10px] bg-gradient-to-br from-slate-50 to-slate-100 text-slate-600 px-2 py-1 rounded-lg font-black tracking-tight border border-slate-200 shadow-sm">${card.fee}</span>
-                        </div>
                     </div>
-
                     <div class="card-hover-panel">
                         <div class="card-copy">
-                            <p>${effectText}</p>
-                        </div>
-                    </div>
-
-                    <div id="star-ui-${card.id}" class="star-ui ${active ? "" : "hidden"}" onclick="event.stopPropagation()">
-                        <div class="flex items-center gap-3 mt-4 mb-1">
-                            <div class="flex-1 relative group/slider">
-                                <input type="range" min="0" max="6" value="${level}" class="w-full h-1.5 star-slider" oninput="UI.updateLevel('${card.id}', this.value)">
-                                <div class="absolute -top-7 left-[calc(var(--p,100%)-10px)] bg-slate-800 text-white text-[9px] px-1.5 py-0.5 rounded opacity-0 group-hover/slider:opacity-100 transition-opacity pointer-events-none font-black shadow-xl">
-                                    <span id="bubble-${card.id}">${level}</span>★
-                                </div>
-                            </div>
-                            <div class="flex flex-col items-center min-w-[24px]">
-                                <span class="text-[11px] font-black text-indigo-600 leading-none"><span id="lv-${card.id}">${level}</span></span>
-                                <span class="text-[10px] font-black text-indigo-400">★</span>
-                            </div>
+                            <p>${skill.baseEffectText}</p>
+                            <p class="upgrade-line">施法 ${skill.castTime}s · 冷却 ${skill.cooldown}s</p>
                         </div>
                     </div>
                 </div>
-            </div>
-        `;
+            </div>`;
+        }).join("");
+        grid.querySelectorAll("[data-lingyun-skill]").forEach(node => {
+            node.addEventListener("click", () => {
+                selectedLingyunSkill = node.dataset.lingyunSkill;
+                renderLingyunSkills();
+            });
+        });
     }
 
     function renderMachineStones() {
         const grid = document.getElementById("machineStoneGrid");
         if (!grid) return;
-        const sections = Object.keys(ELEMENT_META).map(element => {
+        const elementOrder = ["fire", "ice", "wood", "thunder"];
+        const sections = elementOrder.map(element => {
             const meta = ELEMENT_META[element];
             const stones = MACHINE_STONE_DEFS.filter(stone => stone.element === element);
             return `<div class="machine-race-section">
@@ -284,33 +190,39 @@
     }
 
     function renderCraftStones() {
-        const grid = document.getElementById("craftStoneGrid");
+        const generalGrid = document.getElementById("craftStoneGrid");
+        const elementGrid = document.getElementById("elementCraftGrid");
+        const generalStones = CRAFT_STONE_DEFS.filter(stone => stone.category === "general");
+        const elementStones = CRAFT_STONE_DEFS.filter(stone => stone.category === "element");
+        // 元素匠心石排在灵蕴技能之后，通用匠心石排在最后。
+        renderCraftStoneGrid(elementGrid, elementStones);
+        renderCraftStoneGrid(generalGrid, generalStones);
+    }
+
+    function renderCraftStoneGrid(grid, stones) {
         if (!grid) return;
-        const pairs = [
-            ["blazing-skyfire-spirit", "blazing-skyfire-trueform"],
-            ["frost-glory-spirit", "frost-glory-trueform"],
-            ["verdant-life-spirit", "verdant-life-trueform"],
-            ["thunder-aegis-spirit", "thunder-aegis-trueform"]
-        ];
-        grid.innerHTML = `<div class="craft-page-grid">${pairs.map(pair => {
-            const stones = pair.map(id => CRAFT_STONE_DEFS.find(stone => stone.id === id)).filter(Boolean);
-            return `<div class="craft-pair-column">${stones.map(stone => renderCraftStone(stone, ELEMENT_META[stone.element])).join("")}</div>`;
-        }).join("")}</div>`;
-        grid.querySelectorAll("[data-craft-stone]").forEach(node => node.addEventListener("click", () => {
-            const id = node.dataset.craftStone;
-            if (selectedCraftStones.has(id)) {
-                selectedCraftStones.delete(id);
-            } else {
-                selectedCraftStones.add(id);
-                if (!selectedCraftStoneLevels.has(id)) selectedCraftStoneLevels.set(id, 3);
-            }
-            renderCraftStones();
-            suppressCardHover(grid.querySelector(`[data-craft-stone="${id}"]`));
-            updateMachineSummary();
-        }));
+        grid.innerHTML = stones.map(stone => renderCraftStone(stone)).join("");
+
+        grid.querySelectorAll("[data-craft-stone]").forEach(node => {
+            node.addEventListener("click", event => {
+                if (event.target.closest("input")) return;
+                const id = node.dataset.craftStone;
+                if (selectedCraftStones.has(id)) {
+                    selectedCraftStones.delete(id);
+                } else {
+                    // 同一时间只能装备 1 块匠心石。
+                    selectedCraftStones.clear();
+                    selectedCraftStones.add(id);
+                    if (!selectedCraftStoneLevels.has(id)) selectedCraftStoneLevels.set(id, 3);
+                }
+                renderCraftStones();
+                suppressCardHover(document.querySelector(`[data-craft-stone="${id}"]`));
+            });
+        });
         grid.querySelectorAll(".craft-rank-slider").forEach(slider => {
+            const id = slider.dataset.id;
             slider.addEventListener("input", event => {
-                updateCraftStoneLevel(event.target.dataset.id, event.target.value);
+                updateCraftStoneLevel(id, event.target.value);
             });
             slider.addEventListener("click", event => event.stopPropagation());
             slider.addEventListener("mousedown", event => {
@@ -320,7 +232,10 @@
         });
     }
 
-    function renderCraftStone(stone, meta) {
+    function renderCraftStone(stone) {
+        const meta = stone.element
+            ? ELEMENT_META[stone.element]
+            : { border: "race-general", tag: "tag-general", title: "通用" };
         const active = selectedCraftStones.has(stone.id);
         const storedLevel = selectedCraftStoneLevels.get(stone.id);
         const level = active
@@ -338,8 +253,6 @@
                 </div>
                 <div class="card-hover-panel">
                     <div class="card-copy">
-                        <p>${stone.baseEffectText}</p>
-                        <p class="upgrade-line">基础技能 · ${stone.castTime}s 施法 · ${stone.cooldown}s 冷却</p>
                         <p class="upgrade-line whitespace-pre-line">${(stone.upgrades || []).map((text, index) => `【${index + 1}】${text}`).join("\n")}</p>
                     </div>
                 </div>
@@ -360,8 +273,9 @@
 
     function updateCraftStoneLevel(id, value) {
         const level = Math.max(0, Math.min(3, parseInt(value, 10) || 0));
-        selectedCraftStoneLevels.set(id, level);
+        selectedCraftStones.clear();
         selectedCraftStones.add(id);
+        selectedCraftStoneLevels.set(id, level);
         const slider = document.querySelector(`.craft-rank-slider[data-id="${id}"]`);
         if (slider) slider.style.backgroundSize = `${(level / 3) * 100}% 100%`;
         const label = document.getElementById(`craft-rank-${id}`);
@@ -376,48 +290,6 @@
         label.className = getMachineFee() > limit
             ? "rounded-full bg-red-500 px-2 py-1 text-white"
             : "rounded-full bg-white px-2 py-1 text-cyan-700";
-    }
-
-    function updateSummary() {
-        const fee = getTotalFee();
-        const label = document.getElementById("feeLabel");
-        label.innerText = `${fee} / 15 费`;
-        const baseClass = "ml-2 text-[15px] px-2 py-0.5 rounded-full font-black uppercase";
-        label.className = fee > 15
-            ? `${baseClass} fee-warning`
-            : `${baseClass} bg-emerald-50 text-emerald-600 border border-emerald-100`;
-    }
-
-    function toggleCard(id) {
-        const node = document.getElementById(`card-anchor-${id}`);
-        const starUi = document.getElementById(`star-ui-${id}`);
-        if (selected.has(id)) {
-            selected.delete(id);
-            if (node) node.classList.remove("selected");
-            if (starUi) starUi.classList.add("hidden");
-            const badge = node ? node.querySelector(".selected-badge") : null;
-            if (badge) badge.remove();
-        } else {
-            selected.set(id, { id, level: 6 });
-            if (node) node.classList.add("selected");
-            if (starUi) starUi.classList.remove("hidden");
-            if (node && !node.querySelector(".selected-badge")) {
-                node.insertAdjacentHTML("afterbegin", `<div class="selected-badge">✓</div>`);
-            }
-        }
-        renderCards();
-        suppressCardHover(document.getElementById(`card-anchor-${id}`));
-        updateSummary();
-    }
-
-    function selectElement(element) {
-        CARD_DEFS.filter(card => card.element === element).forEach(card => {
-            if (!selected.has(card.id)) {
-                selected.set(card.id, { id: card.id, level: 6 });
-            }
-        });
-        renderCards();
-        updateSummary();
     }
 
     function selectMachineElement(element) {
@@ -438,41 +310,6 @@
         document.getElementById("btn-tab-advanced").classList.toggle("active", tab === "advanced");
     }
 
-    function generateSeason2Combos(cards, maxCost) {
-        const results = [];
-        const source = [...cards].sort((a, b) => a.fee - b.fee || a.name.localeCompare(b.name, 'zh-CN'));
-
-        function backtrack(startIndex, current, cost) {
-            if (cost > maxCost) return;
-            if (current.length > 0) {
-                results.push({
-                    id: `${results.length + 1}`,
-                    cost,
-                    deck: current.map(item => ({ id: item.id, level: item.level }))
-                });
-            }
-            if (cost === maxCost) return;
-            for (let i = startIndex; i < source.length; i++) {
-                const card = source[i];
-                if (cost + card.fee > maxCost) continue;
-                current.push(card);
-                backtrack(i + 1, current, cost + card.fee);
-                current.pop();
-            }
-        }
-
-        backtrack(0, [], 0);
-
-        // 15 费是理论上限，只在这一档强制用满；其余档位取费用最高的前 20 组。
-        if (maxCost === 15) {
-            const exact = results.filter(item => item.cost === 15);
-            if (exact.length > 0) return exact;
-        }
-        return results
-            .sort((a, b) => b.cost - a.cost || a.deck.length - b.deck.length)
-            .slice(0, 20);
-    }
-
     function renderSeason2BruteForceResults(results) {
         const resultBox = document.getElementById("bfResultBox");
         const resultList = document.getElementById("bfResultList");
@@ -483,11 +320,6 @@
                 const cls = ELEMENT_META[element]?.text || "text-slate-600";
                 return `<span class="${cls}">${label}</span>`;
             };
-            const lineup = item.deck.map(entry => {
-                const card = CARD_DEFS.find(c => c.id === entry.id);
-                if (!card) return entry.id;
-                return colorize(card.element, `${card.name}${entry.level === 6 ? '' : `(${entry.level})`}`);
-            }).join('<span class="text-slate-300"> / </span>');
             const stones = (item.machineStones || []).map(entry => {
                 const stone = MACHINE_STONE_DEFS.find(s => s.id === entry.id);
                 if (!stone) return entry.id;
@@ -499,6 +331,12 @@
             const craft = craftDef
                 ? colorize(craftDef.element, `${craftDef.name}(${item.craftStone?.level ?? 3})`)
                 : (item.craftStone ? item.craftStone.id : null);
+            const lingyunDef = item.lingyunSkill
+                ? LINGYUN_SKILL_DEFS.find(s => s.id === item.lingyunSkill)
+                : null;
+            const lingyun = lingyunDef
+                ? colorize(lingyunDef.element, lingyunDef.name)
+                : (item.lingyunSkill || null);
             const machineCost = (item.machineStones || []).reduce((sum, entry) => sum + entry.rank, 0);
             const loadout = item.stoneLoadout;
             const formatStoneId = id => {
@@ -522,20 +360,20 @@
                 ? groupLabels(loadout.singleStoneIds, id => formatStoneId(id))
                 : "";
             return `
-                <div class="bf-result-item" data-lineup='${JSON.stringify({ deck: item.deck, machineStones: item.machineStones || [], craftStone: item.craftStone || null })}'>
+                <div class="bf-result-item" data-lineup='${JSON.stringify({ machineStones: item.machineStones || [], craftStone: item.craftStone || null, lingyunSkill: item.lingyunSkill || null })}'>
                     <div class="flex items-center justify-between gap-3 mb-2">
                         <div class="flex items-center gap-2">
                             <span class="bf-rank ${rankClass}">${index + 1}</span>
                             ${index === 0 ? '<span class="text-[10px] font-black text-amber-600">最优方案</span>' : ''}
                             <span class="text-sm font-black text-slate-700">${item.avgDps.toFixed(2)} DPS</span>
                         </div>
-                        <span class="text-[11px] font-black text-slate-400 uppercase">${item.cost}费 / ${loadout ? `机巧${loadout.slotsUsed}槽 · ${loadout.attributeCount}属性` : `机巧${machineCost}费`}</span>
+                        <span class="text-[11px] font-black text-slate-400 uppercase">${loadout ? `机巧${loadout.slotsUsed}槽 · ${loadout.attributeCount}属性` : `机巧${machineCost}费`}</span>
                     </div>
-                    <div class="text-[12px] leading-6 font-bold">${lineup}</div>
                     ${stones ? `<div class="text-[11px] leading-5 font-bold mt-1"><span class="text-slate-400">属性等级：</span>${stones}</div>` : ''}
                     ${doubleStones ? `<div class="text-[11px] leading-5 font-bold mt-1"><span class="text-slate-400">使用双属性石：</span>${doubleStones}</div>` : ''}
                     ${loadout ? `<div class="text-[11px] leading-5 font-bold"><span class="text-slate-400">单属性补位：</span>${singleStones || "无"}</div>` : ''}
                     ${craft ? `<div class="text-[11px] leading-5 font-bold"><span class="text-slate-400">匠心石：</span>${craft}</div>` : ''}
+                    ${lingyun ? `<div class="text-[11px] leading-5 font-bold"><span class="text-slate-400">灵蕴技能：</span>${lingyun}</div>` : ''}
                 </div>
             `;
         }).join("");
@@ -543,8 +381,6 @@
         resultList.querySelectorAll(".bf-result-item").forEach(node => {
             node.addEventListener("click", () => {
                 const payload = JSON.parse(node.dataset.lineup);
-                selected.clear();
-                payload.deck.forEach(item => selected.set(item.id, { id: item.id, level: item.level }));
                 selectedMachineStones.clear();
                 (payload.machineStones || []).forEach(item => selectedMachineStones.set(item.id, { id: item.id, rank: item.rank }));
                 selectedCraftStones.clear();
@@ -553,10 +389,10 @@
                     selectedCraftStones.add(payload.craftStone.id);
                     selectedCraftStoneLevels.set(payload.craftStone.id, payload.craftStone.level ?? 3);
                 }
-                renderCards();
+                if (payload.lingyunSkill) selectedLingyunSkill = payload.lingyunSkill;
                 renderMachineStones();
                 renderCraftStones();
-                updateSummary();
+                renderLingyunSkills();
                 updateMachineSummary();
                 switchTab("basic");
             });
@@ -564,13 +400,13 @@
     }
 
     // 生成Top10累计伤害曲线数据
-    function renderBfCurveChart(topResults, duration, targetCount, externalSkillDps) {
+    function renderBfCurveChart(topResults, duration, targetCount) {
         // 对每个配置进行单次模拟，收集累计伤害时间序列
         const curves = topResults.map((item, index) => {
             const config = {
-                deck: item.deck,
                 machineStones: item.machineStones || [],
-                craftStone: item.craftStone || null
+                craftStone: item.craftStone || null,
+                lingyunSkill: item.lingyunSkill || selectedLingyunSkill
             };
             
             const clusterCount = parseInt(document.getElementById("clusterCount")?.value, 10) || targetCount;
@@ -578,8 +414,7 @@
                 duration,
                 targetCount,
                 clusterCount,
-                seed: 12345, // 固定种子保证可重复性
-                externalSkillDps
+                seed: 12345 // 固定种子保证可重复性
             });
             
             const result = engine.simulate();
@@ -821,7 +656,7 @@
         document.getElementById("bfStatusText").innerText = "已停止";
     }
 
-    function runParallelSeason2(combos, iterations, duration, targetCount, externalSkillDps, onProgress, enhancement) {
+    function runParallelSeason2(combos, iterations, duration, targetCount, onProgress) {
         const clusterCount = parseInt(document.getElementById("clusterCount")?.value, 10) || targetCount;
         return new Promise((resolve) => {
             // 主线程在等待期间基本空闲，用满所有核心。
@@ -862,20 +697,17 @@
 
                 worker.postMessage({
                     type: "BATCH",
-                    data: { combos: chunk, duration, iterations, targetCount, clusterCount, externalSkillDps, enhancement }
+                    data: { combos: chunk, duration, iterations, targetCount, clusterCount }
                 });
             });
         });
     }
 
-    // 机巧石与丹青按元素绑定：跨系搭配时机巧石的触发源缺失，只会白占费用。
+    // 机巧石与元素匠心石按元素绑定：跨系搭配时元素石的触发源缺失，只会白占费用。
     // 左侧有勾选时只在勾选范围内搜索，全部未选才走全量。
     function buildElementPlans(crossElement) {
         const elements = Object.keys(ELEMENT_META);
-        const hasPicked = selected.size > 0 || selectedMachineStones.size > 0 || selectedCraftStones.size > 0;
-        const cardPool = hasPicked && selected.size > 0
-            ? CARD_DEFS.filter(card => selected.has(card.id))
-            : CARD_DEFS;
+        const hasPicked = selectedMachineStones.size > 0 || selectedCraftStones.size > 0;
         const stonePool = (hasPicked && selectedMachineStones.size > 0
             ? MACHINE_STONE_DEFS.filter(stone => selectedMachineStones.has(stone.id))
             : MACHINE_STONE_DEFS
@@ -893,7 +725,6 @@
         if (crossElement) {
             return [{
                 element: null,
-                cards: cardPool,
                 stones: stonePool,
                 crafts: craftPool
             }];
@@ -901,11 +732,11 @@
         return elements
             .map(element => ({
                 element,
-                cards: cardPool.filter(card => card.element === element),
                 stones: stonePool.filter(stone => stone.element === element),
-                crafts: craftPool.filter(stone => stone.element === element)
+                // 通用匠心石与元素无关，各系方案都可携带。
+                crafts: craftPool.filter(stone => stone.category === "general" || stone.element === element)
             }))
-            .filter(plan => plan.cards.length > 0 || plan.stones.length > 0);
+            .filter(plan => plan.stones.length > 0 || plan.crafts.length > 0);
     }
 
     // 系内空间可穷举：每条机巧石取 0~所选等级上限，只保留恰好用满费用上限的配置。
@@ -935,7 +766,6 @@
     }
 
     async function startSeason2BruteForce() {
-        const maxCost = parseInt(document.getElementById("bfMaxCost").value, 10) || 15;
         const iterations = parseInt(document.getElementById("bfIter").value, 10) || 20;
         const machineCostRaw = parseInt(document.getElementById("bfMachineCost")?.value, 10);
         const inventoryMode = getInventoryMode() === "inventory";
@@ -946,8 +776,6 @@
         const inventoryElement = document.getElementById("bfInventoryElement")?.value || "fire";
         const duration = parseInt(document.getElementById("simTime").value, 10) || 240;
         const targetCount = parseInt(document.getElementById("targetCount").value, 10) || 1;
-        const externalSkillDps = parseFloat(document.getElementById("externalSkillDps")?.value || "150000") || 150000;
-        const enhancement = { fire: 0.03, ice: 0.03, wood: 0.03, thunder: 0.03 };
 
         const statusText = document.getElementById("bfStatusText");
         const percentText = document.getElementById("bfPercent");
@@ -968,35 +796,27 @@
 
         let plans;
         if (inventoryMode) {
-            const hasPicked = selected.size > 0 || selectedCraftStones.size > 0;
-            const cardPool = hasPicked && selected.size > 0 ? CARD_DEFS.filter(card => selected.has(card.id)) : CARD_DEFS;
-            const craftPool = hasPicked && selectedCraftStones.size > 0
+            const hasPicked = selectedCraftStones.size > 0;
+            const craftPool = hasPicked
                 ? CRAFT_STONE_DEFS.filter(stone => selectedCraftStones.has(stone.id))
                 : CRAFT_STONE_DEFS;
             plans = [{
                 element: inventoryElement,
-                cards: cardPool.filter(card => card.element === inventoryElement),
                 stones: getInventoryStones(inventoryElement).map(stone => ({ ...stone, maxRank: 5 })),
-                crafts: craftPool.filter(stone => stone.element === inventoryElement)
+                crafts: craftPool.filter(stone => stone.category === "general" || stone.element === inventoryElement)
             }];
         } else {
             plans = buildElementPlans(crossElement);
         }
+        const lingyunOptions = LINGYUN_SKILL_DEFS.map(skill => skill.id);
         const combos = [];
         plans.forEach(plan => {
-            const pool = plan.cards.map(card => ({
-                ...card,
-                level: selected.get(card.id)?.level ?? 6
-            }));
-            const deckCombos = generateSeason2Combos(pool, maxCost);
-            const craftOptions = plan.crafts.length > 0
-                ? plan.crafts.map(stone => ({
-                    id: stone.id,
-                    level: selectedCraftStones.has(stone.id)
-                        ? (selectedCraftStoneLevels.get(stone.id) ?? 3)
-                        : 3
-                }))
-                : [null];
+            const craftOptions = [null, ...plan.crafts.map(stone => ({
+                id: stone.id,
+                level: selectedCraftStones.has(stone.id)
+                    ? (selectedCraftStoneLevels.get(stone.id) ?? 3)
+                    : 3
+            }))];
             const stoneCombos = inventoryMode
                 ? window.StoneInventory.generateInventoryMachineStoneCombos(
                     plan.stones,
@@ -1004,15 +824,14 @@
                     { slotLimit: machineLimit, minSlotLimit: machineLimit, attributeDrop: 3 }
                 )
                 : generateMachineStoneCombos(plan.stones, machineLimit).map(machineStones => ({ machineStones, loadout: null }));
-            deckCombos.forEach(deckCombo => {
-                stoneCombos.forEach(stoneCombo => {
-                    craftOptions.forEach(craftStone => {
+            stoneCombos.forEach(stoneCombo => {
+                craftOptions.forEach(craftStone => {
+                    lingyunOptions.forEach(lingyunSkill => {
                         combos.push({
                             id: `${combos.length}`,
-                            cost: deckCombo.cost,
-                            deck: deckCombo.deck,
                             machineStones: stoneCombo.machineStones,
                             craftStone,
+                            lingyunSkill,
                             stoneLoadout: stoneCombo.loadout
                         });
                     });
@@ -1055,30 +874,30 @@
         if (needCoarse) {
             stage += 1;
             statusText.innerText = `[${stage}/${totalStages}] 粗筛 (${combos.length} 组 · ${coarseDuration}s)...`;
-            const coarse = await runParallelSeason2(combos, 1, coarseDuration, targetCount, externalSkillDps, (finished, total) => {
+            const coarse = await runParallelSeason2(combos, 1, coarseDuration, targetCount, (finished, total) => {
                 bump();
                 statusText.innerText = `[${stage}/${totalStages}] 粗筛进度: ${finished} / ${total}`;
-            }, enhancement);
+            });
             if (bfStopped) return;
             survivors = pickTop(coarse, coarseTopN);
         }
 
         stage += 1;
         statusText.innerText = `[${stage}/${totalStages}] 完整时长复筛 (${survivors.length} 组)...`;
-        const refined = await runParallelSeason2(survivors, 1, duration, targetCount, externalSkillDps, (finished, total) => {
+        const refined = await runParallelSeason2(survivors, 1, duration, targetCount, (finished, total) => {
             bump();
             statusText.innerText = `[${stage}/${totalStages}] 复筛进度: ${finished} / ${total}`;
-        }, enhancement);
+        });
         if (bfStopped) return;
 
         const finalists = pickTop(refined, midTopN);
 
         stage += 1;
         statusText.innerText = `[${stage}/${totalStages}] 精算 Top ${finalists.length}...`;
-        const finalResults = await runParallelSeason2(finalists, iterations, duration, targetCount, externalSkillDps, (finished, total) => {
+        const finalResults = await runParallelSeason2(finalists, iterations, duration, targetCount, (finished, total) => {
             bump();
             statusText.innerText = `[${stage}/${totalStages}] 精算进度: ${finished} / ${total}`;
-        }, enhancement);
+        });
         if (bfStopped) return;
 
         renderSeason2BruteForceResults(finalResults.sort((a, b) => b.avgDps - a.avgDps));
@@ -1088,7 +907,6 @@
         bfLastParams = {
             duration,
             targetCount,
-            externalSkillDps,
             inventoryMode,
             inventoryElement
         };
@@ -1096,7 +914,7 @@
         
         // 生成Top10累计伤害曲线对比图
         const top10 = finalResults.sort((a, b) => b.avgDps - a.avgDps).slice(0, 10);
-        renderBfCurveChart(top10, duration, targetCount, externalSkillDps);
+        renderBfCurveChart(top10, duration, targetCount);
         
         statusText.innerText = `完成，共遍历 ${combos.length} 个方案${inventoryMode ? "（已满足库存约束）" : ""}`;
         percentText.innerText = "100%";
@@ -1108,40 +926,11 @@
         }
     }
 
-    function updateLevel(id, value, silent = false) {
-        const level = parseInt(value, 10) || 0;
-        if (!selected.has(id)) {
-            selected.set(id, { id, level });
-        } else {
-            selected.get(id).level = level;
-        }
-        const lvNode = document.getElementById(`lv-${id}`);
-        const bubbleNode = document.getElementById(`bubble-${id}`);
-        if (lvNode) lvNode.innerText = level;
-        if (bubbleNode) bubbleNode.innerText = level;
-
-        const card = CARD_DEFS.find(entry => entry.id === id);
-        const hoverTextNode = document.querySelector(`#card-anchor-${id} .card-copy p`);
-        if (card && hoverTextNode) {
-            hoverTextNode.innerText = describeCardAtLevel(card, level);
-        }
-
-        const slider = document.querySelector(`#star-ui-${id} input`);
-        if (slider) {
-            const pct = (level / 6) * 100;
-            slider.style.backgroundSize = `${pct}% 100%`;
-            slider.parentElement.style.setProperty("--p", `${pct}%`);
-        }
-        if (!silent) updateSummary();
-    }
-
     function runSimulation() {
         const duration = parseInt(document.getElementById("simTime").value, 10) || 60;
         const iterations = parseInt(document.getElementById("simIter").value, 10) || 50;
         const targetCount = parseInt(document.getElementById("targetCount").value, 10) || 1;
         const clusterCount = parseInt(document.getElementById("clusterCount").value, 10) || targetCount;
-        const externalSkillDps = parseFloat(document.getElementById("externalSkillDps")?.value || "150000") || 150000;
-        const deck = getSelectedDeck();
         const machineStones = getSelectedMachineStones();
         const craftIds = Array.from(selectedCraftStones);
         if (craftIds.length > 1) {
@@ -1149,8 +938,8 @@
             return;
         }
         const craftStoneId = craftIds[0] || null;
-        if (deck.length === 0 && machineStones.length === 0 && !craftStoneId) {
-            alert("请至少选择一张丹青、机巧石或匠心石");
+        if (machineStones.length === 0 && !craftStoneId) {
+            alert("请至少选择机巧石或匠心石");
             return;
         }
 
@@ -1161,19 +950,17 @@
 
         for (let i = 0; i < iterations; i++) {
             const engine = new CombatEngine({
-                deck,
                 machineStones,
                 craftStone: craftStoneId ? {
                     id: craftStoneId,
                     level: selectedCraftStoneLevels.has(craftStoneId) ? selectedCraftStoneLevels.get(craftStoneId) : 3
-                } : null
+                } : null,
+                lingyunSkill: selectedLingyunSkill
             }, {
                 duration,
                 targetCount,
                 clusterCount,
                 seed: 1000 + i,
-                externalSkillDps,
-                enhancement: { fire: 0.03, ice: 0.03, wood: 0.03, thunder: 0.03 },
                 // 只让第 1 轮记录日志，其余轮次保持原有性能。
                 collectLog: i === 0
             });
@@ -1221,9 +1008,7 @@
 
     function matchesLogFilter(entry) {
         if (logFilter === "all") return true;
-        if (entry.kind === logFilter) return true;
-        // tags 让一条日志同时归入多个筛选，例如激化产出的伤害。
-        return Array.isArray(entry.tags) && entry.tags.includes(logFilter);
+        return entry.kind === logFilter;
     }
 
     function renderLog() {
@@ -1392,9 +1177,7 @@
     }
 
     function getInventoryStones(element) {
-        return MACHINE_STONE_DEFS
-            .filter(stone => stone.element === element)
-            .sort((a, b) => a.fee - b.fee || a.name.localeCompare(b.name, "zh-CN"));
+        return MACHINE_STONE_DEFS.filter(stone => stone.element === element);
     }
 
     function getInventoryPairKeys() {
@@ -1592,7 +1375,7 @@
     // 共享漏斗：对去重后的组合并集执行 粗筛→复筛→精算。
     // 每个阶段对每个候选各自取 Top-N（近似质量与原逐候选推演一致），
     // 但每个唯一组合每阶段只模拟一次，消除跨候选的重复计算。
-    async function runSharedFunnel(allCombos, candidateConfigs, sigOwners, { duration, targetCount, externalSkillDps, iterations, onStage, onProgress, enhancement }) {
+    async function runSharedFunnel(allCombos, candidateConfigs, sigOwners, { duration, targetCount, iterations, onStage, onProgress }) {
         const coarseDuration = Math.min(60, duration);
         const coarseTopN = 500;
         const midTopN = 20;
@@ -1616,18 +1399,18 @@
         let stageCombos = allCombos;
         if (allCombos.length > coarseTopN) {
             if (onStage) onStage("coarse");
-            const coarse = await runParallelSeason2(allCombos, 1, coarseDuration, targetCount, externalSkillDps, onProgress, enhancement);
+            const coarse = await runParallelSeason2(allCombos, 1, coarseDuration, targetCount, onProgress);
             if (bfStopped) return null;
             const dpsById = new Map(coarse.map(r => [r.id, r.avgDps]));
             stageCombos = pickPerCandidateTop(allCombos, dpsById, coarseTopN);
         }
         if (onStage) onStage("mid");
-        const mid = await runParallelSeason2(stageCombos, 1, duration, targetCount, externalSkillDps, onProgress, enhancement);
+        const mid = await runParallelSeason2(stageCombos, 1, duration, targetCount, onProgress);
         if (bfStopped) return null;
         const midDps = new Map(mid.map(r => [r.id, r.avgDps]));
         const finalists = pickPerCandidateTop(stageCombos, midDps, midTopN);
         if (onStage) onStage("final");
-        const finalResults = await runParallelSeason2(finalists, iterations, duration, targetCount, externalSkillDps, onProgress, enhancement);
+        const finalResults = await runParallelSeason2(finalists, iterations, duration, targetCount, onProgress);
         if (bfStopped) return null;
         return { finalists, finalResults };
     }
@@ -1662,40 +1445,29 @@
         }
 
         // 复用推演参数（库存模式下机巧石槽位上限固定 ≤9）。
-        const maxCost = parseInt(document.getElementById("bfMaxCost").value, 10) || 15;
         const iterations = parseInt(document.getElementById("bfIter").value, 10) || 20;
         const machineCostRaw = parseInt(document.getElementById("bfMachineCost")?.value, 10);
         const machineLimit = Number.isFinite(machineCostRaw) ? Math.max(0, Math.min(9, machineCostRaw)) : 9;
         const duration = bfLastParams.duration;
         const targetCount = bfLastParams.targetCount;
-        const externalSkillDps = bfLastParams.externalSkillDps;
-        const enhancement = { fire: 0.03, ice: 0.03, wood: 0.03, thunder: 0.03 };
 
-        // deck 与匠心石组合与库存无关，只生成一次。
-        const hasPicked = selected.size > 0 || selectedCraftStones.size > 0;
-        const cardPool = hasPicked && selected.size > 0 ? CARD_DEFS.filter(card => selected.has(card.id)) : CARD_DEFS;
-        const craftPool = hasPicked && selectedCraftStones.size > 0
+        // 匠心石组合与库存无关，只生成一次。
+        const hasPicked = selectedCraftStones.size > 0;
+        const craftPool = hasPicked
             ? CRAFT_STONE_DEFS.filter(stone => selectedCraftStones.has(stone.id))
             : CRAFT_STONE_DEFS;
         const plan = {
             element,
-            cards: cardPool.filter(card => card.element === element),
             stones: inventoryStones.map(stone => ({ ...stone, maxRank: 5 })),
-            crafts: craftPool.filter(stone => stone.element === element)
+            crafts: craftPool.filter(stone => stone.category === "general" || stone.element === element)
         };
-        const pool = plan.cards.map(card => ({
-            ...card,
-            level: selected.get(card.id)?.level ?? 6
-        }));
-        const deckCombos = generateSeason2Combos(pool, maxCost);
-        const craftOptions = plan.crafts.length > 0
-            ? plan.crafts.map(stone => ({
-                id: stone.id,
-                level: selectedCraftStones.has(stone.id)
-                    ? (selectedCraftStoneLevels.get(stone.id) ?? 3)
-                    : 3
-            }))
-            : [null];
+        const craftOptions = [null, ...plan.crafts.map(stone => ({
+            id: stone.id,
+            level: selectedCraftStones.has(stone.id)
+                ? (selectedCraftStoneLevels.get(stone.id) ?? 3)
+                : 3
+        }))];
+        const lingyunOptions = LINGYUN_SKILL_DEFS.map(skill => skill.id);
 
         bfStopped = false;
         bfAnalysisRunning = true;
@@ -1756,17 +1528,16 @@
                 });
             });
 
-            // 构建去重后的组合并集：deck × 唯一配置 × 匠心石。
+            // 构建去重后的组合并集：唯一配置 × 匠心石。
             const combos = [];
-            deckCombos.forEach(deckCombo => {
-                uniqueConfigs.forEach((config, sig) => {
-                    craftOptions.forEach(craftStone => {
+            uniqueConfigs.forEach((config, sig) => {
+                craftOptions.forEach(craftStone => {
+                    lingyunOptions.forEach(lingyunSkill => {
                         combos.push({
                             id: combos.length,
-                            cost: deckCombo.cost,
-                            deck: deckCombo.deck,
                             machineStones: config.machineStones,
                             craftStone,
+                            lingyunSkill,
                             stoneLoadout: config.loadout,
                             configSig: sig
                         });
@@ -1786,7 +1557,7 @@
                     if (analysisStatus) analysisStatus.innerText = `${stageLabel} ${done} / ${total}`;
                 };
                 const funnel = await runSharedFunnel(combos, candidateConfigs, sigOwners, {
-                    duration, targetCount, externalSkillDps, iterations, onStage, onProgress, enhancement
+                    duration, targetCount, iterations, onStage, onProgress
                 });
                 if (funnel) {
                     const finalDpsById = new Map(funnel.finalResults.map(r => [r.id, r.avgDps]));
@@ -2057,8 +1828,6 @@
             });
         });
 
-        const externalSkillDpsInput = document.getElementById("externalSkillDps");
-        const externalDpsVal = document.getElementById("externalDpsVal");
         const simTimeInput = document.getElementById("simTimeInput");
         const simIterInput = document.getElementById("simIterInput");
 
@@ -2126,7 +1895,6 @@
         const syncRangeLabels = () => {
             timeVal.innerText = simTime.value;
             iterVal.innerText = simIter.value;
-            externalDpsVal.innerText = externalSkillDpsInput.value || "0";
 
             const timePct = (simTime.value - 10) / (600 - 10) * 100;
             simTime.style.backgroundSize = `${timePct}% 100%`;
@@ -2138,18 +1906,8 @@
         setTargetCount(1);
         simTime.addEventListener("input", syncRangeLabels);
         simIter.addEventListener("input", syncRangeLabels);
-        externalSkillDpsInput.addEventListener("input", syncRangeLabels);
         if (simTimeInput) simTimeInput.addEventListener("input", () => { simTime.value = simTimeInput.value; syncRangeLabels(); });
         if (simIterInput) simIterInput.addEventListener("input", () => { simIter.value = simIterInput.value; syncRangeLabels(); });
-
-        document.querySelectorAll(".star-batch-btn").forEach(btn => {
-            btn.addEventListener("click", () => {
-                const star = parseInt(btn.dataset.star, 10) || 0;
-                selected.forEach(item => { item.level = star; });
-                renderCards();
-                updateSummary();
-            });
-        });
 
         document.querySelectorAll(".machine-star-batch-btn").forEach(btn => {
             btn.addEventListener("click", () => {
@@ -2160,24 +1918,6 @@
             });
         });
 
-        document.querySelectorAll(".craft-star-batch-btn").forEach(btn => {
-            btn.addEventListener("click", () => {
-                const level = Math.max(0, Math.min(3, parseInt(btn.dataset.star, 10) || 0));
-                selectedCraftStones.forEach(id => selectedCraftStoneLevels.set(id, level));
-                renderCraftStones();
-            });
-        });
-
-        document.getElementById("clearDeck").addEventListener("click", () => {
-            selected.clear();
-            renderCards();
-            updateSummary();
-        });
-        document.getElementById("fullDeck").addEventListener("click", () => {
-            CARD_DEFS.forEach(card => selected.set(card.id, { id: card.id, level: selected.get(card.id)?.level ?? 6 }));
-            renderCards();
-            updateSummary();
-        });
         document.getElementById("clearMachineStones").addEventListener("click", () => {
             selectedMachineStones.clear();
             renderMachineStones();
@@ -2197,41 +1937,19 @@
                 selectMachineElement(btn.dataset.element);
             });
         });
-        document.getElementById("clearCraftStones").addEventListener("click", () => {
-            selectedCraftStones.clear();
-            selectedCraftStoneLevels.clear();
-            renderCraftStones();
-        });
-        document.getElementById("fullCraftStones").addEventListener("click", () => {
-            CRAFT_STONE_DEFS.forEach(stone => {
-                selectedCraftStones.add(stone.id);
-                if (!selectedCraftStoneLevels.has(stone.id)) {
-                    selectedCraftStoneLevels.set(stone.id, 3);
-                }
-            });
-            renderCraftStones();
-        });
-        document.querySelectorAll(".element-select-btn").forEach(btn => {
-            btn.addEventListener("click", () => {
-                selectElement(btn.dataset.element);
-            });
-        });
-    }
+        }
 
     function boot() {
         initDefaults();
-        renderCards();
+        renderLingyunSkills();
         renderMachineStones();
         renderCraftStones();
-        updateSummary();
         updateMachineSummary();
         renderInventoryEditor();
         bind();
     }
 
     window.UI = {
-        toggleCard,
-        updateLevel,
         runSimulation,
         getLastResult: () => lastResult,
         getSimulationLog: () => simulationLog
