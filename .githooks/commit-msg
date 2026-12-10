@@ -1,0 +1,20 @@
+#!/usr/bin/env node
+// 校验提交信息格式：<type>(<scope>): <subject>
+// 启用：git config core.hooksPath .githooks
+const fs = require("node:fs");
+
+const file = process.argv[2];
+const firstLine = fs.readFileSync(file, "utf8").split(/\r?\n/)[0].trim();
+const pattern = /^(feat|fix|perf|refactor|test|docs|chore|style|build|ci|revert)(\([\w\-./]+\))?!?:\s+\S/;
+
+if (pattern.test(firstLine) || /^(Merge|Revert)\b/.test(firstLine)) {
+    process.exit(0);
+}
+
+console.error([
+    "提交信息不符合规范：<type>(<scope>): <subject>",
+    "type: feat | fix | perf | refactor | test | docs | chore | style | build | ci | revert",
+    "示例：feat(machine-stone): 裂地崩接入唤灵召唤间隔",
+    `当前：${firstLine}`
+].join("\n"));
+process.exit(1);

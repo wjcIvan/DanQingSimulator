@@ -501,6 +501,48 @@
         };
     }
     
+    // 更新日志
+    const CHANGELOG_TYPE_LABELS = {
+        feat: "新增",
+        fix: "修复",
+        perf: "性能",
+        refactor: "重构",
+        test: "测试",
+        docs: "文档",
+        revert: "回退",
+        chore: "其他",
+        style: "其他",
+        build: "其他",
+        ci: "其他"
+    };
+
+    function showChangelogModal() {
+        const modal = document.getElementById("changelogModal");
+        const list = document.getElementById("changelogList");
+        if (!modal || !list) return;
+        const entries = window.CHANGELOG_ENTRIES || [];
+        list.innerHTML = entries.length
+            ? entries.map(entry => {
+                const scope = entry.scope ? `(${entry.scope})` : "";
+                const label = CHANGELOG_TYPE_LABELS[entry.type] || entry.type;
+                return `<div class="flex gap-3 py-2 border-b border-slate-100 last:border-0">
+                    <span class="text-xs font-bold text-slate-400 shrink-0">${entry.date}</span>
+                    <span class="text-xs font-black text-indigo-600 shrink-0">${label}${escapeHtml(scope)}</span>
+                    <span class="text-sm text-slate-700">${escapeHtml(entry.subject)}</span>
+                </div>`;
+            }).join("")
+            : `<div class="text-sm text-slate-400 py-6 text-center">暂无更新记录</div>`;
+        modal.style.display = "flex";
+        modal.classList.remove("hidden");
+    }
+
+    function hideChangelogModal() {
+        const modal = document.getElementById("changelogModal");
+        if (!modal) return;
+        modal.style.display = "none";
+        modal.classList.add("hidden");
+    }
+
     // 创建曲线图表
     function createBfCurveChart(canvas) {
         if (!canvas || !bfCurveData) return;
@@ -1882,8 +1924,15 @@
         });
         document.getElementById("btnCopyLog")?.addEventListener("click", copyLog);
         document.getElementById("btnExpandLog")?.addEventListener("click", toggleLogExpanded);
+        document.getElementById("btnChangelog")?.addEventListener("click", showChangelogModal);
+        document.getElementById("changelogModalClose")?.addEventListener("click", hideChangelogModal);
+        document.getElementById("changelogModal")?.addEventListener("click", event => {
+            if (event.target === event.currentTarget) hideChangelogModal();
+        });
         document.addEventListener("keydown", event => {
-            if (event.key === "Escape" && logExpanded) setLogExpanded(false);
+            if (event.key !== "Escape") return;
+            if (logExpanded) setLogExpanded(false);
+            hideChangelogModal();
         });
         document.querySelectorAll("#logFilters .log-filter").forEach(btn => {
             btn.addEventListener("click", () => {
