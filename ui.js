@@ -703,10 +703,9 @@
         });
     }
 
-    // 机巧石与元素匠心石按元素绑定：跨系搭配时元素石的触发源缺失，只会白占费用。
+    // 高级推演不再按系拆分：机巧石全量参与，灵蕴元素由所选技能决定。
     // 左侧有勾选时只在勾选范围内搜索，全部未选才走全量。
-    function buildElementPlans(crossElement) {
-        const elements = Object.keys(ELEMENT_META);
+    function buildStonePlan() {
         const hasPicked = selectedMachineStones.size > 0 || selectedCraftStones.size > 0;
         const stonePool = (hasPicked && selectedMachineStones.size > 0
             ? MACHINE_STONE_DEFS.filter(stone => selectedMachineStones.has(stone.id))
@@ -721,29 +720,66 @@
         const craftPool = hasPicked && selectedCraftStones.size > 0
             ? CRAFT_STONE_DEFS.filter(stone => selectedCraftStones.has(stone.id))
             : CRAFT_STONE_DEFS;
-
-        if (crossElement) {
-            return [{
-                element: null,
-                stones: stonePool,
-                crafts: craftPool
-            }];
-        }
-        return elements
-            .map(element => ({
-                element,
-                stones: stonePool.filter(stone => stone.element === element),
-                // 通用匠心石与元素无关，各系方案都可携带。
-                crafts: craftPool.filter(stone => stone.category === "general" || stone.element === element)
-            }))
-            .filter(plan => plan.stones.length > 0 || plan.crafts.length > 0);
+        return { element: null, stones: stonePool, crafts: craftPool };
     }
 
-    // 系内空间可穷举：每条机巧石取 0~所选等级上限，只保留恰好用满费用上限的配置。
-    function generateMachineStoneCombos(stones, machineLimit) {
+    // 质变优先白名单：余费 R 允许的拆分方式（每项是一组星级，分配给不同机巧石）。
+    // 5 星拉满后余费只按质变节点拆：3 是关键节点，4 允许，2+2 不在默认范围。
+    const BREAKPOINT_SPLITS = {
+        0: [[]],
+        1: [[1]],
+        2: [[2], [1, 1]],
+        3: [[3]],
+        4: [[3, 1], [4]]
+    };
+
+    // 从数组中取 k 个元素的所有组合。
+    function pickCombinations(items, k) {
+        if (k === 0) return [[]];
         const results = [];
         const current = [];
+        function backtrack(start) {
+            if (current.length === k) {
+                results.push(current.slice());
+                return;
+            }
+            for (let i = start; i < items.length; i += 1) {
+                current.push(items[i]);
+                backtrack(i + 1);
+                current.pop();
+            }
+        }
+        backtrack(0);
+        return results;
+    }
 
+    // 把一组余费星级分配给不同石头；相同星级按索引递增，避免重复枚举。
+    function assignRemainder(rest, split, onAssign) {
+        const used = new Array(rest.length).fill(false);
+        const current = [];
+        function backtrack(pos, start) {
+            if (pos === split.length) {
+                onAssign(current.slice());
+                return;
+            }
+            const rank = split[pos];
+            for (let i = start; i < rest.length; i += 1) {
+                if (used[i] || rest[i].maxRank < rank) continue;
+                used[i] = true;
+                current.push({ id: rest[i].id, rank });
+                const nextSame = pos + 1 < split.length && split[pos + 1] === rank;
+                backtrack(pos + 1, nextSame ? i + 1 : 0);
+                current.pop();
+                used[i] = false;
+            }
+        }
+        backtrack(0, 0);
+    }
+
+    // 全量枚举：每条机巧石取 0~所选等级上限，只保留恰好用满费用上限的配置（低星池回退用）。
+    function generateMachineStoneCombosFull(stones, machineLimit) {
+        const results = [];
+        const current = [];
         function backtrack(index, cost) {
             if (index === stones.length) {
                 if (cost === machineLimit) {
@@ -760,8 +796,35 @@
                 current.pop();
             }
         }
-
         backtrack(0, 0);
+        return results;
+    }
+
+    // 质变优先：先把 5 星拉满，余费按白名单拆分。
+    // 若可选池里 5 星石不足（左侧选了低星石头），回退到全量枚举，保证不漏解。
+    function generateMachineStoneCombos(stones, machineLimit) {
+        const pool = stones.map(stone => ({
+            id: stone.id,
+            maxRank: Math.max(0, Math.min(5, parseInt(stone.maxRank, 10) || 0))
+        }));
+        const fiveCapable = pool.filter(stone => stone.maxRank >= 5);
+        const fiveCount = Math.floor(machineLimit / 5);
+        if (fiveCount > fiveCapable.length) {
+            return generateMachineStoneCombosFull(pool, machineLimit);
+        }
+        const splits = BREAKPOINT_SPLITS[machineLimit - fiveCount * 5] || [];
+        const results = [];
+        pickCombinations(fiveCapable, fiveCount).forEach(fiveSet => {
+            const fiveIds = new Set(fiveSet.map(stone => stone.id));
+            const rest = pool.filter(stone => !fiveIds.has(stone.id));
+            splits.forEach(split => {
+                assignRemainder(rest, split, assignment => {
+                    const combo = fiveSet.map(stone => ({ id: stone.id, rank: 5 }));
+                    assignment.forEach(item => combo.push(item));
+                    results.push(combo);
+                });
+            });
+        });
         return results;
     }
 
@@ -772,7 +835,6 @@
         const machineLimit = Number.isFinite(machineCostRaw)
             ? Math.max(0, inventoryMode ? Math.min(9, machineCostRaw) : machineCostRaw)
             : (inventoryMode ? 9 : 18);
-        const crossElement = Boolean(document.getElementById("bfCrossElement")?.checked);
         const inventoryElement = document.getElementById("bfInventoryElement")?.value || "fire";
         const duration = parseInt(document.getElementById("simTime").value, 10) || 240;
         const targetCount = parseInt(document.getElementById("targetCount").value, 10) || 1;
@@ -806,17 +868,16 @@
                 crafts: craftPool.filter(stone => stone.category === "general" || stone.element === inventoryElement)
             }];
         } else {
-            plans = buildElementPlans(crossElement);
+            plans = [buildStonePlan()];
         }
-        const lingyunOptions = LINGYUN_SKILL_DEFS.map(skill => skill.id);
+        const toCraftOption = stone => ({
+            id: stone.id,
+            level: selectedCraftStones.has(stone.id)
+                ? (selectedCraftStoneLevels.get(stone.id) ?? 3)
+                : 3
+        });
         const combos = [];
         plans.forEach(plan => {
-            const craftOptions = [null, ...plan.crafts.map(stone => ({
-                id: stone.id,
-                level: selectedCraftStones.has(stone.id)
-                    ? (selectedCraftStoneLevels.get(stone.id) ?? 3)
-                    : 3
-            }))];
             const stoneCombos = inventoryMode
                 ? window.StoneInventory.generateInventoryMachineStoneCombos(
                     plan.stones,
@@ -825,13 +886,18 @@
                 )
                 : generateMachineStoneCombos(plan.stones, machineLimit).map(machineStones => ({ machineStones, loadout: null }));
             stoneCombos.forEach(stoneCombo => {
-                craftOptions.forEach(craftStone => {
-                    lingyunOptions.forEach(lingyunSkill => {
+                LINGYUN_SKILL_DEFS.forEach(skill => {
+                    // 通用模式：每个灵蕴只搭配本系元素匠心 + 通用匠心，压缩组合规模。
+                    // 库存模式的匠心池已按库存元素收敛，保持全灵蕴组合。
+                    const crafts = inventoryMode
+                        ? plan.crafts
+                        : plan.crafts.filter(stone => stone.category === "general" || stone.element === skill.element);
+                    [null, ...crafts.map(toCraftOption)].forEach(craftStone => {
                         combos.push({
                             id: `${combos.length}`,
                             machineStones: stoneCombo.machineStones,
                             craftStone,
-                            lingyunSkill,
+                            lingyunSkill: skill.id,
                             stoneLoadout: stoneCombo.loadout
                         });
                     });
@@ -851,11 +917,15 @@
         const midTopN = Math.min(20, coarseTopN);
         const needCoarse = combos.length > coarseTopN;
 
-        const totalTicks = (needCoarse ? combos.length + coarseTopN : combos.length) + midTopN;
-        let ticks = 0;
-        const bump = () => {
-            ticks += 1;
-            const percent = Math.min(99, Math.floor((ticks / totalTicks) * 100));
+        // 进度按“模拟工作量”分配：组合数 × 单组时长 × 迭代次数。
+        // 精算阶段组数少但要跑 iterations 次完整时长，必须占足权重，否则进度会长期卡在 99%。
+        const survivorCount = needCoarse ? coarseTopN : combos.length;
+        const coarseWork = needCoarse ? combos.length * coarseDuration : 0;
+        const refineWork = survivorCount * duration;
+        const finalWork = midTopN * iterations * duration;
+        const totalWork = Math.max(1, coarseWork + refineWork + finalWork);
+        const showProgress = workDone => {
+            const percent = Math.min(99, Math.floor((workDone / totalWork) * 100));
             percentText.innerText = `${percent}%`;
             progressBar.style.width = `${percent}%`;
         };
@@ -875,7 +945,7 @@
             stage += 1;
             statusText.innerText = `[${stage}/${totalStages}] 粗筛 (${combos.length} 组 · ${coarseDuration}s)...`;
             const coarse = await runParallelSeason2(combos, 1, coarseDuration, targetCount, (finished, total) => {
-                bump();
+                showProgress(coarseWork * (finished / Math.max(1, total)));
                 statusText.innerText = `[${stage}/${totalStages}] 粗筛进度: ${finished} / ${total}`;
             });
             if (bfStopped) return;
@@ -885,7 +955,7 @@
         stage += 1;
         statusText.innerText = `[${stage}/${totalStages}] 完整时长复筛 (${survivors.length} 组)...`;
         const refined = await runParallelSeason2(survivors, 1, duration, targetCount, (finished, total) => {
-            bump();
+            showProgress(coarseWork + refineWork * (finished / Math.max(1, total)));
             statusText.innerText = `[${stage}/${totalStages}] 复筛进度: ${finished} / ${total}`;
         });
         if (bfStopped) return;
@@ -895,7 +965,7 @@
         stage += 1;
         statusText.innerText = `[${stage}/${totalStages}] 精算 Top ${finalists.length}...`;
         const finalResults = await runParallelSeason2(finalists, iterations, duration, targetCount, (finished, total) => {
-            bump();
+            showProgress(coarseWork + refineWork + finalWork * (finished / Math.max(1, total)));
             statusText.innerText = `[${stage}/${totalStages}] 精算进度: ${finished} / ${total}`;
         });
         if (bfStopped) return;
@@ -1212,9 +1282,6 @@
         panel.classList.toggle("hidden", !inventoryMode);
         document.getElementById("bfInventorySummary")?.classList.toggle("hidden", !inventoryMode);
         document.getElementById("bfMachineCostLabel").innerText = inventoryMode ? "机巧石槽位" : "机巧石费用";
-        const crossElement = document.getElementById("bfCrossElement");
-        crossElement.disabled = inventoryMode;
-        if (inventoryMode) crossElement.checked = false;
 
         document.getElementById("bfInventoryLegend").innerHTML = stones.map((stone, index) => (
             `<span><strong>${INVENTORY_LETTERS[index]}</strong> · ${stone.name}</span>`

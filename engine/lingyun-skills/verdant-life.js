@@ -8,7 +8,7 @@
         castTime: 2,
         cooldown: 120,
         baseEffectText: "在目标位置召唤木引青灵，持续攻击并累加灵蕴值。",
-        params: { damage: 279561, attackDamage: 36667, attacks: 6, attackInterval: 2.5, duration: 20, meterPerCast: 5000 },
+        params: { damage: 279561, attackDamage: 36667, attacks: 6, attackInterval: 2.5, duration: 20, attackMeter: 400, meterPerCast: 5000 },
         cast(engine, skill, cast) {
             const { castEndAt, totalMultiplier } = cast;
             if (castEndAt <= engine.duration) {

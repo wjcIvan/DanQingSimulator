@@ -10,7 +10,7 @@
         maxLevel: 3,
         baseEffectText: "神雷激化后强化灵蕴伤害，并加快神雷效果节奏。",
         upgrades: ["神雷激化触发后 5 秒内，自身灵蕴伤害提高 20%【待S5确认】。", "雷增强提高 10%【待S5确认】。", "战斗中触发的神雷效果生效间隔减少 0.2 秒【待S5确认】。"],
-        params: { lingyunDamageBonusOnAmplify: 0.2, duration: 5, thunderElementBonus: 0.1 },
+        params: { lingyunDamageBonusOnAmplify: 0.2, duration: 5, thunderElementBonus: 0.1, intervalReductionAtLevel3: 0.2 },
         onEvent(engine, stone, eventType, event) {
             // 神雷·雷诀 1 级：神雷激化后提高自身灵蕴伤害。
             if (eventType !== EVENTS.CRAFT_AMPLIFY) return;

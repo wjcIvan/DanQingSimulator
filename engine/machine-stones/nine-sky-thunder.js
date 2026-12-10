@@ -14,7 +14,7 @@
             // 九霄雷动：神雷激化触发。
             if (eventType !== EVENTS.ELEMENT_AMPLIFY) return;
             if (event.element !== "thunder") return;
-            engine.triggerNineSkyThunder(stone, event.targetIndex);
+            engine.triggerNineSkyThunder(stone);
         },
         describeInactive(engine, stone) {
             return `${stone.name} 未触发：本局未达成神雷激化`;

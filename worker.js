@@ -39,6 +39,8 @@ const PROGRESS_BATCH = 50;
 
 function runBatch(data) {
   const { combos, duration, iterations, targetCount, clusterCount } = data;
+  // 组数少时缩小上报间隔，避免精算阶段进度条长时间不动。
+  const progressBatch = Math.max(1, Math.min(PROGRESS_BATCH, Math.ceil(combos.length / 50)));
   const results = [];
   let pending = 0;
 
@@ -95,7 +97,7 @@ function runBatch(data) {
 
     // 批量上报进度，避免每组都跨线程发消息。
     pending += 1;
-    if (pending >= PROGRESS_BATCH) {
+    if (pending >= progressBatch) {
       postMessage({ type: 'PROGRESS_TICK', count: pending });
       pending = 0;
     }

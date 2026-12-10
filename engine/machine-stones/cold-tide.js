@@ -9,7 +9,7 @@
         baseEffectText: "进入战斗及之后每数秒获得寒潮冰涌效果：下一次攻击引发寒潮，向敌人位置推进，对命中的所有敌人造成玄冰伤害，并对命中的敌人累加玄冰值；",
         upgradeText: "2/5：寒潮冰涌的基础伤害提高；\n\n3/5：寒潮冰涌的基础伤害提高，凝冰霜华的基础伤害提高；\n\n4/5：寒潮冰涌的基础伤害提高；\n\n5/5：寒潮冰涌的基础伤害提高，凝冰霜华在其持续期间最多向前方释放数道寒潮，累积的灵蕴值提升。",
         mechanics: ["periodic_next_attack"],
-        params: { damage: { base: 38144, perStar: 14304 }, interval: 15, chargeDelay: 2, frostGloryBonusAtRank3: 0.3, meterAtRank5: 2000, wavesAtRank5: 4 }, // 【待S5确认】临时数值
+        params: { damage: { base: 38144, perStar: 14304 }, interval: 15, chargeDelay: 2, frostGloryBonusAtRank3: 0.3, meter: { base: 1000, perStar: 250 }, wavesAtRank5: 4 }, // 【待S5确认】临时数值
         interval(engine, stone) {
             return stone.params.interval || 15;
         },

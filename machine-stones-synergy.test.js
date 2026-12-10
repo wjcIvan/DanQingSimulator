@@ -1,0 +1,983 @@
+// 机巧石关联生效单元测试。
+// 目标：逐块验证机巧石描述中提到的「其他机巧石 / 匠心石 / 灵蕴技」是否真正接线生效。
+// 运行：node --test machine-stones-synergy.test.js
+const { describe, test } = require("node:test");
+const assert = require("node:assert/strict");
+const Engine = require("./engine.js");
+
+const { CombatEngine, EVENTS } = Engine;
+
+function createEngine(options = {}) {
+    return new CombatEngine(
+        {
+            machineStones: options.machineStones || [],
+            craftStone: options.craftStone || null,
+            lingyunSkill: options.lingyunSkill || "blazing-skyfire"
+        },
+        {
+            duration: options.duration ?? 10,
+            targetCount: options.targetCount ?? 1,
+            seed: options.seed ?? 20251210
+        }
+    );
+}
+
+function stoneOf(engine, id) {
+    return engine.machineStoneMap.get(id);
+}
+
+function count(engine, mechanic) {
+    return engine.breakdown.byMechanicCount[mechanic] || 0;
+}
+
+function damage(engine, mechanic) {
+    return engine.breakdown.byMechanic[mechanic] || 0;
+}
+
+// 冻结灵蕴技施法，避免技能本体伤害/灵蕴值干扰。
+function freezeLingyun(engine) {
+    engine.lingyunState.nextCastAt = Number.POSITIVE_INFINITY;
+}
+
+// 冻结所有机巧石的周期触发，只保留事件联动。
+function freezeStones(engine) {
+    engine.machineStones.forEach(stone => {
+        stone.nextAt = Number.POSITIVE_INFINITY;
+    });
+}
+
+// 同时冻结灵蕴技与机巧石周期，仅验证手动派发的事件联动。
+function quiesce(engine) {
+    freezeLingyun(engine);
+    freezeStones(engine);
+}
+
+// ===== 天火：灼灼天炎 ↔ 烈火燎原 / 爆焰燃空 =====
+describe("天火关联：灼灼天炎 ↔ 烈火燎原 / 爆焰燃空", () => {
+    test("烈火燎原：灼灼天炎结束时生成烈焰之地", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "blazing-land", rank: 1 }],
+            duration: 20
+        });
+        engine.simulate();
+        assert.ok(count(engine, "machine_blazing_land") > 0, "灼灼天炎结束后应触发烈焰之地");
+    });
+
+    test("烈火燎原 5/5：灼灼天炎施法开始后提高自身灵蕴伤害", () => {
+        const engine = createEngine({ machineStones: [{ id: "blazing-land", rank: 5 }] });
+        quiesce(engine);
+        assert.equal(engine.getLinyinMultiplier(), 1);
+        engine.dispatchMachineStones(EVENTS.CRAFT_STONE_CAST_START, { stoneId: "blazing-skyfire" });
+        assert.ok(engine.getLinyinMultiplier() > 1, "5/5 应获得灵蕴增伤窗口");
+    });
+
+    test("烈火燎原 3/5：提高灼灼天炎本体基础伤害", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "blazing-land", rank: 1 }] });
+        const rank3 = createEngine({ machineStones: [{ id: "blazing-land", rank: 3 }] });
+        assert.equal(rank1.effects.fire.craftStoneDamageBonus, 0);
+        assert.ok(rank3.effects.fire.craftStoneDamageBonus > 0);
+    });
+
+    test("爆焰燃空：灼灼天炎每段伤害均触发一次额外天火伤害", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "flame-body", rank: 1 }],
+            duration: 10
+        });
+        engine.random = () => 0; // 必定触发
+        engine.simulate();
+        assert.equal(count(engine, "machine_flame_body"), 6, "6 段灼灼天炎应各触发一次爆焰燃空");
+    });
+
+    test("爆焰燃空 5/5：自身攻击（施法）可额外触发爆焰燃空，低星不触发", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "flame-body", rank: 1 }] });
+        quiesce(rank1);
+        rank1.random = () => 0;
+        rank1.dispatchMachineStones(EVENTS.CRAFT_STONE_CAST_START, { stoneId: "blazing-skyfire" });
+        assert.equal(count(rank1, "machine_flame_body_self"), 0);
+
+        const rank5 = createEngine({ machineStones: [{ id: "flame-body", rank: 5 }] });
+        quiesce(rank5);
+        rank5.random = () => 0;
+        rank5.dispatchMachineStones(EVENTS.CRAFT_STONE_CAST_START, { stoneId: "blazing-skyfire" });
+        assert.equal(count(rank5, "machine_flame_body_self"), 1);
+    });
+
+    test("爆焰燃空 3/5：触发时累加天火灵蕴值", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "flame-body", rank: 1 }] });
+        quiesce(rank1);
+        const before1 = rank1.targets[0].meters.fire;
+        rank1.triggerFlameBody(stoneOf(rank1, "flame-body"), "machine_flame_body");
+        assert.equal(rank1.targets[0].meters.fire, before1);
+
+        const rank3 = createEngine({ machineStones: [{ id: "flame-body", rank: 3 }] });
+        quiesce(rank3);
+        const before3 = rank3.targets[0].meters.fire;
+        rank3.triggerFlameBody(stoneOf(rank3, "flame-body"), "machine_flame_body");
+        assert.ok(rank3.targets[0].meters.fire > before3, "3/5 应累加灵蕴值");
+    });
+});
+
+// ===== 天火激化 ↔ 赤焰天环 / 神火迸发 =====
+describe("天火关联：天火激化 ↔ 赤焰天环 / 神火迸发", () => {
+    test("赤焰天环：天火激化持续期间按间隔造成伤害", () => {
+        const engine = createEngine({ machineStones: [{ id: "scarlet-ring", rank: 1 }], duration: 12 });
+        quiesce(engine);
+        engine.triggerAmplify("fire", "target");
+        engine.simulate();
+        assert.ok(count(engine, "machine_fire_tick") > 0, "天火激化期间应触发赤焰天环");
+    });
+
+    test("赤焰天环 5/5：生效间隔缩短、持续时间延长", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "scarlet-ring", rank: 1 }], duration: 14 });
+        quiesce(rank1);
+        rank1.triggerAmplify("fire", "target");
+        rank1.simulate();
+
+        const rank5 = createEngine({ machineStones: [{ id: "scarlet-ring", rank: 5 }], duration: 14 });
+        quiesce(rank5);
+        rank5.triggerAmplify("fire", "target");
+        rank5.simulate();
+
+        assert.ok(count(rank5, "machine_fire_tick") > count(rank1, "machine_fire_tick"),
+            "5/5 的赤焰天环触发次数应更多");
+    });
+
+    test("神火迸发：天火激化影响的目标触发陨星", () => {
+        const engine = createEngine({ machineStones: [{ id: "fireburst", rank: 1 }] });
+        quiesce(engine);
+        engine.triggerAmplify("fire", "target");
+        assert.equal(count(engine, "machine_link"), 1);
+    });
+
+    test("神火迸发 5/5：延迟后额外造成一次伤害，低星不触发", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "fireburst", rank: 1 }], duration: 3 });
+        quiesce(rank1);
+        rank1.triggerAmplify("fire", "target");
+        rank1.simulate();
+        assert.equal(count(rank1, "machine_link_extra"), 0);
+
+        const rank5 = createEngine({ machineStones: [{ id: "fireburst", rank: 5 }], duration: 3 });
+        quiesce(rank5);
+        rank5.triggerAmplify("fire", "target");
+        rank5.simulate();
+        assert.equal(count(rank5, "machine_link_extra"), 1);
+    });
+
+    test("神火迸发 3/5：提高天火激化基础伤害", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "fireburst", rank: 1 }] });
+        const rank3 = createEngine({ machineStones: [{ id: "fireburst", rank: 3 }] });
+        assert.equal(rank1.effects.fire.amplifyDamageBonus, 0);
+        assert.ok(rank3.effects.fire.amplifyDamageBonus > 0);
+    });
+});
+
+// ===== 玄冰：玄冰激化 ↔ 凛霜寒涌 / 霜刺寒雨 =====
+describe("玄冰关联：玄冰激化 ↔ 凛霜寒涌 / 霜刺寒雨", () => {
+    test("凛霜寒涌：玄冰激化触发寒气伤害", () => {
+        const engine = createEngine({ machineStones: [{ id: "frost-surge", rank: 1 }], duration: 4 });
+        quiesce(engine);
+        engine.triggerAmplify("ice", "target");
+        engine.simulate();
+        assert.ok(count(engine, "machine_ice_amplify") > 0, "玄冰激化应激发凛霜寒涌");
+    });
+
+    test("凛霜寒涌 3/5：延迟后再次释放一次", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "frost-surge", rank: 1 }], duration: 5 });
+        quiesce(rank1);
+        rank1.triggerAmplify("ice", "target");
+        rank1.simulate();
+        assert.equal(count(rank1, "machine_ice_amplify_second"), 0);
+
+        const rank3 = createEngine({ machineStones: [{ id: "frost-surge", rank: 3 }], duration: 5 });
+        quiesce(rank3);
+        rank3.triggerAmplify("ice", "target");
+        rank3.simulate();
+        assert.equal(count(rank3, "machine_ice_amplify_second"), 1);
+    });
+
+    test("凛霜寒涌 5/5：玄冰激化冻结命中累加灵蕴值", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "frost-surge", rank: 1 }] });
+        const rank5 = createEngine({ machineStones: [{ id: "frost-surge", rank: 5 }] });
+        assert.equal(rank1.effects.ice.freezeMeterBonus, 0);
+        assert.ok(rank5.effects.ice.freezeMeterBonus > 0);
+    });
+
+    test("霜刺寒雨：玄冰激化冻结触发冰锥伤害", () => {
+        const engine = createEngine({ machineStones: [{ id: "frost-rain", rank: 1 }], duration: 4 });
+        quiesce(engine);
+        engine.triggerAmplify("ice", "target");
+        engine.simulate();
+        assert.ok(count(engine, "machine_frost_rain") > 0, "冻结结算时应触发霜刺寒雨");
+    });
+
+    test("霜刺寒雨 5/5：触发时获得灵蕴催化", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "frost-rain", rank: 1 }], duration: 4 });
+        quiesce(rank1);
+        rank1.triggerAmplify("ice", "target");
+        rank1.simulate();
+        assert.equal(rank1.meterEfficiencyBuffs.length, 0);
+
+        const rank5 = createEngine({ machineStones: [{ id: "frost-rain", rank: 5 }], duration: 4 });
+        quiesce(rank5);
+        rank5.triggerAmplify("ice", "target");
+        rank5.simulate();
+        assert.equal(rank5.meterEfficiencyBuffs.length, 1);
+    });
+
+    test("霜刺寒雨 3/5：提高玄冰激化基础伤害", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "frost-rain", rank: 1 }] });
+        const rank3 = createEngine({ machineStones: [{ id: "frost-rain", rank: 3 }] });
+        assert.equal(rank1.effects.ice.amplifyDamageBonus, 0);
+        assert.ok(rank3.effects.ice.amplifyDamageBonus > 0);
+    });
+});
+
+// ===== 凝冰霜华 ↔ 霜寒破裂 / 寒潮冰涌 =====
+describe("玄冰关联：凝冰霜华 ↔ 霜寒破裂 / 寒潮冰涌", () => {
+    test("霜寒破裂 3/5：凝冰霜华命中缩短其生效间隔", () => {
+        const rank1 = createEngine({
+            machineStones: [{ id: "frost-shatter", rank: 1 }],
+            lingyunSkill: "frost-glory",
+            duration: 10
+        });
+        rank1.simulate();
+
+        const rank3 = createEngine({
+            machineStones: [{ id: "frost-shatter", rank: 3 }],
+            lingyunSkill: "frost-glory",
+            duration: 10
+        });
+        rank3.simulate();
+
+        assert.ok(count(rank3, "machine_frost_shatter") > count(rank1, "machine_frost_shatter"),
+            "3/5 应因间隔缩短而多触发");
+    });
+
+    test("霜寒破裂 5/5：凝冰霜华施法时无视冷却额外召唤，低星不触发", () => {
+        const rank1 = createEngine({
+            machineStones: [{ id: "frost-shatter", rank: 1 }],
+            lingyunSkill: "frost-glory",
+            duration: 1
+        });
+        rank1.simulate();
+
+        const rank5 = createEngine({
+            machineStones: [{ id: "frost-shatter", rank: 5 }],
+            lingyunSkill: "frost-glory",
+            duration: 1
+        });
+        rank5.simulate();
+
+        assert.equal(count(rank5, "machine_frost_shatter"), count(rank1, "machine_frost_shatter") + 1);
+    });
+
+    test("寒潮冰涌 3/5：提高凝冰霜华本体伤害", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "cold-tide", rank: 1 }] });
+        const rank3 = createEngine({ machineStones: [{ id: "cold-tide", rank: 3 }] });
+        assert.equal(rank1.effects.ice.craftStoneDamageBonus, 0);
+        assert.ok(rank3.effects.ice.craftStoneDamageBonus > 0);
+    });
+
+    test("寒潮冰涌 5/5：凝冰霜华持续期间最多释放 4 道寒潮，低星不释放", () => {
+        const rank1 = createEngine({
+            machineStones: [{ id: "cold-tide", rank: 1 }],
+            lingyunSkill: "frost-glory",
+            duration: 6
+        });
+        rank1.simulate();
+        assert.equal(stoneOf(rank1, "cold-tide").pendingCharges, 0);
+
+        const rank5 = createEngine({
+            machineStones: [{ id: "cold-tide", rank: 5 }],
+            lingyunSkill: "frost-glory",
+            duration: 6
+        });
+        rank5.simulate();
+        assert.equal(stoneOf(rank5, "cold-tide").pendingCharges, 4);
+    });
+});
+
+// ===== 苍木：苍木激化 ↔ 腐木瘴风 / 木引青灵 =====
+describe("苍木关联：苍木激化 ↔ 腐木瘴风 / 木引青灵", () => {
+    test("腐木瘴风：苍木激化绽放时触发", () => {
+        const engine = createEngine({ machineStones: [{ id: "rotten-gale", rank: 1 }], duration: 8 });
+        quiesce(engine);
+        engine.triggerAmplify("wood", "target");
+        engine.simulate();
+        assert.ok(count(engine, "machine_rotten_gale") > 0, "苍木绽放应触发腐木瘴风");
+    });
+
+    test("腐木瘴风 3/5：提高苍木激化基础伤害", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "rotten-gale", rank: 1 }] });
+        const rank3 = createEngine({ machineStones: [{ id: "rotten-gale", rank: 3 }] });
+        assert.equal(rank1.effects.wood.amplifyDamageBonus, 0);
+        assert.ok(rank3.effects.wood.amplifyDamageBonus > 0);
+    });
+
+    test("木引青灵：自身苍木激化触发时召唤木灵攻击", () => {
+        const engine = createEngine({ machineStones: [{ id: "wood-spirit", rank: 1 }], duration: 5 });
+        quiesce(engine);
+        engine.triggerAmplify("wood", "self");
+        engine.simulate();
+        assert.ok(count(engine, "machine_wood_spirit") > 0, "自身苍木激化应召唤木引青灵");
+    });
+
+    test("木引青灵 5/5：木灵攻击缩短青芜浮生冷却", () => {
+        const engine = createEngine({ machineStones: [{ id: "wood-spirit", rank: 5 }], duration: 5 });
+        quiesce(engine);
+        engine.lingyunState.nextCastAt = 100;
+        engine.triggerAmplify("wood", "self");
+        engine.simulate();
+        assert.ok(engine.lingyunState.nextCastAt < 100, "5/5 木灵应缩短青芜浮生冷却");
+    });
+});
+
+// ===== 青芜浮生 ↔ 碧藤缚灵 / 腐木瘴风 =====
+describe("苍木关联：青芜浮生 ↔ 碧藤缚灵 / 腐木瘴风", () => {
+    test("碧藤缚灵：青芜浮生施法结束触发 5 段藤蔓伤害", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "paper-forest", rank: 1 }],
+            lingyunSkill: "verdant-life",
+            duration: 5
+        });
+        engine.simulate();
+        assert.equal(count(engine, "machine_paper_forest"), 5);
+    });
+
+    test("腐木瘴风 5/5：青芜浮生施法结束额外释放腐木瘴风", () => {
+        const rank1 = createEngine({
+            machineStones: [{ id: "rotten-gale", rank: 1 }],
+            lingyunSkill: "verdant-life",
+            duration: 4
+        });
+        rank1.simulate();
+        assert.equal(count(rank1, "machine_rotten_gale"), 0);
+
+        const rank5 = createEngine({
+            machineStones: [{ id: "rotten-gale", rank: 5 }],
+            lingyunSkill: "verdant-life",
+            duration: 4
+        });
+        rank5.simulate();
+        assert.equal(count(rank5, "machine_rotten_gale"), 1);
+    });
+
+    test("碧藤缚灵 5/5：命中目标附加持续伤害，低星不附加", () => {
+        const rank1 = createEngine({
+            machineStones: [{ id: "paper-forest", rank: 1 }],
+            lingyunSkill: "verdant-life",
+            duration: 12
+        });
+        rank1.simulate();
+        assert.equal(count(rank1, "machine_paper_forest_dot"), 0);
+
+        const rank5 = createEngine({
+            machineStones: [{ id: "paper-forest", rank: 5 }],
+            lingyunSkill: "verdant-life",
+            duration: 12
+        });
+        rank5.simulate();
+        assert.ok(count(rank5, "machine_paper_forest_dot") > 0, "5/5 应附加持续伤害");
+    });
+});
+
+// ===== 神雷：神雷激化 ↔ 九霄雷动 / 雷霆震击 =====
+describe("神雷关联：神雷激化 ↔ 九霄雷动 / 雷霆震击", () => {
+    test("九霄雷动：神雷激化时降下雷电", () => {
+        const engine = createEngine({ machineStones: [{ id: "nine-sky-thunder", rank: 1 }], duration: 5 });
+        quiesce(engine);
+        engine.triggerAmplify("thunder", "target");
+        engine.simulate();
+        assert.ok(count(engine, "machine_nine_sky_thunder") > 0, "神雷激化应触发九霄雷动");
+    });
+
+    test("九霄雷动 5/5：雷电由 3 道提高到 5 道", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "nine-sky-thunder", rank: 1 }], duration: 5 });
+        quiesce(rank1);
+        rank1.triggerAmplify("thunder", "target");
+        rank1.simulate();
+        assert.equal(count(rank1, "machine_nine_sky_thunder"), 3);
+
+        const rank5 = createEngine({ machineStones: [{ id: "nine-sky-thunder", rank: 5 }], duration: 5 });
+        quiesce(rank5);
+        rank5.triggerAmplify("thunder", "target");
+        rank5.simulate();
+        assert.equal(count(rank5, "machine_nine_sky_thunder"), 5);
+    });
+
+    test("九霄雷动 3/5：触发时获得灵蕴催化", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "nine-sky-thunder", rank: 1 }], duration: 5 });
+        quiesce(rank1);
+        rank1.triggerAmplify("thunder", "target");
+        rank1.simulate();
+        assert.equal(rank1.meterEfficiencyBuffs.length, 0);
+
+        const rank3 = createEngine({ machineStones: [{ id: "nine-sky-thunder", rank: 3 }], duration: 5 });
+        quiesce(rank3);
+        rank3.triggerAmplify("thunder", "target");
+        rank3.simulate();
+        assert.equal(rank3.meterEfficiencyBuffs.length, 1);
+    });
+
+    test("雷霆震击：神雷激化时造成多段雷击", () => {
+        const engine = createEngine({ machineStones: [{ id: "thunder-shock", rank: 1 }], duration: 5 });
+        quiesce(engine);
+        engine.triggerAmplify("thunder", "target");
+        engine.simulate();
+        assert.ok(count(engine, "machine_thunder_shock") > 0, "神雷激化应触发雷霆震击");
+    });
+
+    test("雷霆震击 3/5：跳数翻倍", () => {
+        const rank1 = createEngine({ machineStones: [{ id: "thunder-shock", rank: 1 }], duration: 5 });
+        quiesce(rank1);
+        rank1.triggerAmplify("thunder", "target");
+        rank1.simulate();
+
+        const rank3 = createEngine({ machineStones: [{ id: "thunder-shock", rank: 3 }], duration: 5 });
+        quiesce(rank3);
+        rank3.triggerAmplify("thunder", "target");
+        rank3.simulate();
+
+        assert.equal(count(rank3, "machine_thunder_shock"), count(rank1, "machine_thunder_shock") * 2);
+    });
+});
+
+// ===== 雷佑灵光 ↔ 惊雷戟 / 雷暴云涌 =====
+describe("神雷关联：雷佑灵光 ↔ 惊雷戟 / 雷暴云涌", () => {
+    test("惊雷戟 5/5：连锁闪电命中触发额外惊雷戟，低星不触发", () => {
+        const rank1 = createEngine({
+            machineStones: [{ id: "thunder-spear", rank: 1 }],
+            lingyunSkill: "thunder-aegis",
+            duration: 6
+        });
+        rank1.simulate();
+        assert.equal(count(rank1, "machine_chain"), 0);
+
+        const rank5 = createEngine({
+            machineStones: [{ id: "thunder-spear", rank: 5 }],
+            lingyunSkill: "thunder-aegis",
+            duration: 6
+        });
+        rank5.simulate();
+        assert.ok(count(rank5, "machine_chain") > 0, "雷佑灵光连锁闪电应触发 5/5 惊雷戟");
+    });
+
+    test("雷暴云涌：天雷护佑释放时生成雷云", () => {
+        const rank1 = createEngine({
+            machineStones: [{ id: "thunder-guard", rank: 1 }],
+            lingyunSkill: "thunder-aegis",
+            duration: 6
+        });
+        freezeStones(rank1); // 关闭自身周期触发，只验证施法联动
+        rank1.simulate();
+        assert.equal(count(rank1, "machine_thunder_guard_cloud"), 0);
+
+        const rank5 = createEngine({
+            machineStones: [{ id: "thunder-guard", rank: 5 }],
+            lingyunSkill: "thunder-aegis",
+            duration: 6
+        });
+        freezeStones(rank5);
+        rank5.simulate();
+        assert.ok(count(rank5, "machine_thunder_guard_cloud") > 0, "天雷护佑释放应触发 5/5 雷暴云涌");
+    });
+});
+
+// ===== 匠心石 ↔ 机巧石 =====
+describe("匠心石关联：天火·熔火 ↔ 爆焰燃空 / 烈火燎原", () => {
+    test("熔火 1 级：提高爆焰燃空与烈火燎原基础伤害", () => {
+        const engine = createEngine({
+            machineStones: [
+                { id: "flame-body", rank: 1 },
+                { id: "blazing-land", rank: 1 }
+            ],
+            craftStone: { id: "fire-melt", level: 1 }
+        });
+        assert.ok(Math.abs(engine.getCraftMachineBaseMultiplier("flame-body") - 1.1) < 1e-9);
+        assert.ok(Math.abs(engine.getCraftMachineBaseMultiplier("blazing-land") - 1.1) < 1e-9);
+        assert.equal(engine.getCraftMachineBaseMultiplier("rotten-gale"), 1);
+    });
+
+    test("熔火 3 级：灼灼天炎窗口内天火伤害概率追加熔火", () => {
+        const level1 = createEngine({
+            machineStones: [{ id: "flame-body", rank: 1 }],
+            craftStone: { id: "fire-melt", level: 1 }
+        });
+        quiesce(level1);
+        level1.random = () => 0;
+        level1.fireMeltExpiresAt = 10;
+        level1.triggerFlameBody(stoneOf(level1, "flame-body"), "machine_flame_body");
+        assert.equal(count(level1, "craft_fire_melt"), 0);
+
+        const level3 = createEngine({
+            machineStones: [{ id: "flame-body", rank: 1 }],
+            craftStone: { id: "fire-melt", level: 3 }
+        });
+        quiesce(level3);
+        level3.random = () => 0;
+        level3.fireMeltExpiresAt = 10;
+        level3.triggerFlameBody(stoneOf(level3, "flame-body"), "machine_flame_body");
+        assert.equal(count(level3, "craft_fire_melt"), 1);
+    });
+});
+
+describe("匠心石关联：苍木·绽放 ↔ 腐木瘴风 / 碧藤缚灵", () => {
+    test("绽放 1 级：提高腐木瘴风与碧藤缚灵基础伤害", () => {
+        const engine = createEngine({
+            machineStones: [
+                { id: "rotten-gale", rank: 1 },
+                { id: "paper-forest", rank: 1 }
+            ],
+            craftStone: { id: "wood-bloom", level: 1 }
+        });
+        assert.ok(Math.abs(engine.getCraftMachineBaseMultiplier("rotten-gale") - 1.1) < 1e-9);
+        assert.ok(Math.abs(engine.getCraftMachineBaseMultiplier("paper-forest") - 1.1) < 1e-9);
+        assert.equal(engine.getCraftMachineBaseMultiplier("flame-body"), 1);
+    });
+
+    test("绽放 3 级：腐木瘴风额外造成伤害并缩短青芜浮生冷却", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "rotten-gale", rank: 1 }],
+            craftStone: { id: "wood-bloom", level: 3 },
+            lingyunSkill: "verdant-life"
+        });
+        quiesce(engine);
+        engine.lingyunState.nextCastAt = 100;
+        const stone = stoneOf(engine, "rotten-gale");
+        const before = damage(engine, "machine_rotten_gale");
+        engine.triggerRottenGale(stone);
+        assert.ok(damage(engine, "machine_rotten_gale") > before, "3/5 应追加苍木伤害");
+        assert.equal(engine.lingyunState.nextCastAt, 99);
+    });
+});
+
+describe("匠心石关联：玄冰·霜雪 ↔ 玄冰激化", () => {
+    test("霜雪 1 级：玄冰激化触发寒冰风暴", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "frost-surge", rank: 1 }],
+            craftStone: { id: "ice-snow", level: 1 },
+            duration: 4
+        });
+        quiesce(engine);
+        engine.triggerAmplify("ice", "target");
+        engine.simulate();
+        assert.ok(count(engine, "ice_storm_frenzy") > 0, "玄冰激化应触发霜雪风暴");
+    });
+
+    test("霜雪 3 级：寒冰风暴触发时提高灵蕴伤害", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "frost-surge", rank: 1 }],
+            craftStone: { id: "ice-snow", level: 3 }
+        });
+        quiesce(engine);
+        assert.equal(engine.lingyunDamageBuffs.length, 0);
+        engine.triggerAmplify("ice", "target");
+        assert.equal(engine.lingyunDamageBuffs.length, 1);
+    });
+});
+
+describe("匠心石关联：神雷·雷诀 ↔ 雷系机巧石", () => {
+    test("雷诀 1 级：神雷激化后提高自身灵蕴伤害", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "nine-sky-thunder", rank: 1 }],
+            craftStone: { id: "thunder-verse", level: 1 }
+        });
+        quiesce(engine);
+        assert.equal(engine.lingyunDamageBuffs.length, 0);
+        engine.triggerAmplify("thunder", "target");
+        assert.equal(engine.lingyunDamageBuffs.length, 1);
+    });
+
+    test("雷诀 2 级：提高神雷伤害", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "nine-sky-thunder", rank: 1 }],
+            craftStone: { id: "thunder-verse", level: 2 }
+        });
+        assert.ok(Math.abs(engine.getCraftElementMultiplier("nine-sky-thunder") - 1.1) < 1e-9);
+    });
+
+    test("雷诀 3 级：雷系机巧石生效间隔减少 0.2 秒", () => {
+        const base = createEngine({
+            machineStones: [{ id: "thunder-spear", rank: 1 }],
+            duration: 8
+        });
+        base.simulate();
+
+        const buffed = createEngine({
+            machineStones: [{ id: "thunder-spear", rank: 1 }],
+            craftStone: { id: "thunder-verse", level: 3 },
+            duration: 8
+        });
+        buffed.simulate();
+
+        assert.equal(count(base, "machine_thunder_spear"), 3, "8 秒内只触发首轮 3 道");
+        assert.ok(count(buffed, "machine_thunder_spear") > count(base, "machine_thunder_spear"),
+            "间隔缩短后应多触发一轮");
+    });
+});
+
+describe("匠心石关联：灵蕴唤灵 ↔ 召唤类机巧石", () => {
+    test("唤灵 1 级：召唤类机巧石触发时提高自身灵蕴伤害", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "fire-meteor", rank: 1 }],
+            craftStone: { id: "summon", level: 1 }
+        });
+        quiesce(engine);
+        assert.equal(engine.lingyunDamageBuffs.length, 0);
+        engine.triggerFireMeteor(stoneOf(engine, "fire-meteor"));
+        assert.equal(engine.lingyunDamageBuffs.length, 1);
+        assert.ok(engine.getLinyinMultiplier() > 1);
+    });
+
+    test("唤灵 2 级：提高召唤技能基础伤害", () => {
+        const engine = createEngine({ craftStone: { id: "summon", level: 2 } });
+        assert.ok(Math.abs(engine.getSummonBaseMultiplier() - 1.1) < 1e-9);
+    });
+
+    test("唤灵 3 级：缩短召唤技能召唤间隔（作用于霜寒破裂）", () => {
+        const base = createEngine({
+            machineStones: [{ id: "frost-shatter", rank: 1 }],
+            duration: 12
+        });
+        base.simulate();
+
+        const buffed = createEngine({
+            machineStones: [{ id: "frost-shatter", rank: 1 }],
+            craftStone: { id: "summon", level: 3 },
+            duration: 12
+        });
+        buffed.simulate();
+
+        assert.equal(count(base, "machine_frost_shatter"), 1);
+        assert.equal(count(buffed, "machine_frost_shatter"), 2);
+    });
+
+    test("唤灵 1 级：裂地崩召唤苍木树人时提高自身灵蕴伤害", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "earth-rift", rank: 1 }],
+            craftStone: { id: "summon", level: 1 }
+        });
+        quiesce(engine);
+        assert.equal(engine.lingyunDamageBuffs.length, 0);
+        engine.triggerEarthRift(stoneOf(engine, "earth-rift"));
+        assert.equal(engine.lingyunDamageBuffs.length, 1);
+    });
+
+    test("唤灵 2 级：提高裂地崩基础伤害", () => {
+        const base = createEngine({ machineStones: [{ id: "earth-rift", rank: 1 }] });
+        quiesce(base);
+        base.triggerEarthRift(stoneOf(base, "earth-rift"));
+
+        const buffed = createEngine({
+            machineStones: [{ id: "earth-rift", rank: 1 }],
+            craftStone: { id: "summon", level: 2 }
+        });
+        quiesce(buffed);
+        buffed.triggerEarthRift(stoneOf(buffed, "earth-rift"));
+
+        assert.ok(damage(buffed, "machine_earth_rift") > damage(base, "machine_earth_rift"));
+    });
+
+    test("唤灵 3 级：缩短裂地崩的召唤间隔", () => {
+        const base = createEngine({
+            machineStones: [{ id: "earth-rift", rank: 1 }],
+            duration: 20
+        });
+        base.simulate();
+
+        const buffed = createEngine({
+            machineStones: [{ id: "earth-rift", rank: 1 }],
+            craftStone: { id: "summon", level: 3 },
+            duration: 20
+        });
+        buffed.simulate();
+
+        assert.equal(count(base, "machine_earth_rift"), 1);
+        assert.equal(count(buffed, "machine_earth_rift"), 2);
+    });
+});
+
+describe("匠心石关联：灵蕴催化 ↔ 灵蕴激化 / 催化叠层", () => {
+    test("催化 1 级：灵蕴催化上限提高到 2 层", () => {
+        const base = createEngine({});
+        const engine = createEngine({ craftStone: { id: "catalyst", level: 1 } });
+        assert.equal(base.getMeterEfficiencyMaxStacks(), 1);
+        assert.equal(engine.getMeterEfficiencyMaxStacks(), 2);
+    });
+
+    test("催化 2 级：灵蕴激化基础伤害提高 10%", () => {
+        const base = createEngine({});
+        const engine = createEngine({ craftStone: { id: "catalyst", level: 2 } });
+        assert.equal(base.getAmplifyBaseMultiplier(), 1);
+        assert.ok(Math.abs(engine.getAmplifyBaseMultiplier() - 1.1) < 1e-9);
+    });
+
+    test("催化 3 级：触发灵蕴激化后获得催化层数，最多 2 层", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "nine-sky-thunder", rank: 1 }],
+            craftStone: { id: "catalyst", level: 3 }
+        });
+        quiesce(engine);
+        assert.equal(engine.catalystStacks, 0);
+        engine.triggerAmplify("thunder", "target");
+        assert.equal(engine.catalystStacks, 1);
+        engine.triggerAmplify("thunder", "target");
+        assert.equal(engine.catalystStacks, 2);
+        engine.triggerAmplify("thunder", "target");
+        assert.equal(engine.catalystStacks, 2, "不应超过 2 层");
+    });
+});
+
+describe("匠心石关联：灵蕴洞察 ↔ 烈焰突袭 / 灵蕴技", () => {
+    test("洞察 1 级：每 4 秒获得 1 层洞察", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "fire-meteor", rank: 1 }],
+            craftStone: { id: "insight", level: 1 },
+            duration: 5
+        });
+        freezeStones(engine); // 关闭烈焰突袭周期，避免额外授予洞察
+        engine.simulate();
+        assert.equal(engine.insightStacks, 1);
+    });
+
+    test("洞察 2 级：灵蕴技能基础伤害提高 10%", () => {
+        const engine = createEngine({ craftStone: { id: "insight", level: 2 } });
+        const mod = engine.getCraftModule();
+        assert.ok(Math.abs(mod.castDamage(engine, engine.craftStone) - 1.1) < 1e-9);
+    });
+
+    test("洞察 3 级：每层洞察增伤额外提高 1%", () => {
+        const level1 = createEngine({ craftStone: { id: "insight", level: 1 } });
+        const level3 = createEngine({ craftStone: { id: "insight", level: 3 } });
+        assert.ok(Math.abs(level1.insightBonusPerStack - 0.03) < 1e-9);
+        assert.ok(Math.abs(level3.insightBonusPerStack - 0.04) < 1e-9);
+    });
+
+    test("烈焰突袭 5/5：触发时获得洞察，下次灵蕴技消耗", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "fire-meteor", rank: 5 }],
+            craftStone: { id: "insight", level: 1 },
+            duration: 1
+        });
+        freezeStones(engine);
+        engine.triggerFireMeteor(stoneOf(engine, "fire-meteor"));
+        assert.equal(engine.insightStacks, 1, "5/5 烈焰突袭应授予洞察");
+        engine.simulate();
+        assert.equal(engine.insightStacks, 0, "灵蕴技施法应消耗洞察");
+    });
+});
+
+describe("匠心石关联：灵蕴共鸣 ↔ 灵蕴技 / 灵蕴激化", () => {
+    test("共鸣 1 级：灵蕴技命中触发持续伤害", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "blazing-land", rank: 1 }],
+            craftStone: { id: "resonance", level: 1 },
+            duration: 6
+        });
+        engine.simulate();
+        assert.equal(count(engine, "craft_resonance_dot"), 5);
+    });
+
+    test("共鸣 2 级：全元素增强 5%", () => {
+        const base = createEngine({});
+        const engine = createEngine({ craftStone: { id: "resonance", level: 2 } });
+        assert.equal(base.getCraftElementMultiplier("blazing-skyfire"), 1);
+        assert.ok(Math.abs(engine.getCraftElementMultiplier("blazing-skyfire") - 1.05) < 1e-9);
+    });
+
+    test("共鸣 3 级：灵蕴激化后缩短灵蕴技冷却，5 秒内只触发一次", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "nine-sky-thunder", rank: 1 }],
+            craftStone: { id: "resonance", level: 3 }
+        });
+        quiesce(engine);
+        engine.lingyunState.nextCastAt = 100;
+        engine.triggerAmplify("thunder", "target");
+        assert.equal(engine.lingyunState.nextCastAt, 95);
+        engine.triggerAmplify("thunder", "target");
+        assert.equal(engine.lingyunState.nextCastAt, 95, "内置冷却内不应再次缩短");
+    });
+});
+
+// ===== 对照 tianjipan_data 补充的遗漏断言 =====
+describe("数据查漏补缺：描述中的细节效果", () => {
+    test("爆焰燃空 5/5：自身触发有内置冷却，短时间多次施法只触发一次", () => {
+        const engine = createEngine({ machineStones: [{ id: "flame-body", rank: 5 }] });
+        quiesce(engine);
+        engine.random = () => 0;
+        engine.dispatchMachineStones(EVENTS.CRAFT_STONE_CAST_START, { stoneId: "blazing-skyfire" });
+        engine.dispatchMachineStones(EVENTS.CRAFT_STONE_CAST_START, { stoneId: "blazing-skyfire" });
+        assert.equal(count(engine, "machine_flame_body_self"), 1);
+    });
+
+    test("神木骰 1/5：脉冲获得灵蕴催化", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "wood-dice", rank: 1 }],
+            lingyunSkill: "verdant-life"
+        });
+        quiesce(engine);
+        engine.triggerWoodDicePulse(stoneOf(engine, "wood-dice"));
+        assert.equal(engine.meterEfficiencyBuffs.length, 1);
+    });
+
+    test("神木骰 5/5：脉冲消耗六六大顺层数并提高伤害", () => {
+        const plain = createEngine({
+            machineStones: [{ id: "wood-dice", rank: 5 }],
+            lingyunSkill: "verdant-life"
+        });
+        quiesce(plain);
+        plain.triggerWoodDicePulse(stoneOf(plain, "wood-dice"));
+
+        const lucky = createEngine({
+            machineStones: [{ id: "wood-dice", rank: 5 }],
+            lingyunSkill: "verdant-life"
+        });
+        quiesce(lucky);
+        lucky.effects.wood.luckStacks = 3;
+        lucky.triggerWoodDicePulse(stoneOf(lucky, "wood-dice"));
+
+        assert.equal(lucky.effects.wood.luckStacks, 2);
+        assert.ok(damage(lucky, "machine_wood_dice_pulse") > damage(plain, "machine_wood_dice_pulse"));
+    });
+
+    test("裂地崩 2/5：苍木值累加效率提高", () => {
+        const rank1 = createEngine({
+            machineStones: [{ id: "earth-rift", rank: 1 }],
+            lingyunSkill: "verdant-life"
+        });
+        quiesce(rank1);
+        rank1.triggerEarthRift(stoneOf(rank1, "earth-rift"));
+
+        const rank2 = createEngine({
+            machineStones: [{ id: "earth-rift", rank: 2 }],
+            lingyunSkill: "verdant-life"
+        });
+        quiesce(rank2);
+        rank2.triggerEarthRift(stoneOf(rank2, "earth-rift"));
+
+        assert.ok(rank2.targets[0].meters.wood > rank1.targets[0].meters.wood);
+    });
+
+    test("霜刺寒雨：触发时累计玄冰值", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "frost-rain", rank: 1 }],
+            lingyunSkill: "frost-glory"
+        });
+        quiesce(engine);
+        engine.triggerFrostRain(stoneOf(engine, "frost-rain"));
+        assert.ok(engine.targets[0].meters.ice > 0);
+    });
+
+    test("寒潮冰涌：消耗充能释放寒潮时累计玄冰值", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "cold-tide", rank: 5 }],
+            lingyunSkill: "frost-glory"
+        });
+        quiesce(engine);
+        engine.triggerColdTideCraftWaves(stoneOf(engine, "cold-tide"));
+        engine.consumeColdTideCharge();
+        assert.ok(engine.targets[0].meters.ice > 0);
+    });
+
+    test("惊雷戟 3/5：额外发射并累计神雷值", () => {
+        const rank1 = createEngine({
+            machineStones: [{ id: "thunder-spear", rank: 1 }],
+            lingyunSkill: "thunder-aegis"
+        });
+        quiesce(rank1);
+        rank1.triggerThunderSpear(stoneOf(rank1, "thunder-spear"));
+
+        const rank3 = createEngine({
+            machineStones: [{ id: "thunder-spear", rank: 3 }],
+            lingyunSkill: "thunder-aegis"
+        });
+        quiesce(rank3);
+        rank3.triggerThunderSpear(stoneOf(rank3, "thunder-spear"));
+
+        assert.equal(rank1.targets[0].meters.thunder, 0);
+        assert.ok(rank3.targets[0].meters.thunder > 0);
+    });
+
+    test("雷霆震击 5/5：结束时爆炸并累计神雷值", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "thunder-shock", rank: 5 }],
+            lingyunSkill: "thunder-aegis",
+            duration: 31
+        });
+        quiesce(engine);
+        engine.triggerThunderShock(stoneOf(engine, "thunder-shock"));
+        engine.simulate();
+        assert.equal(count(engine, "machine_thunder_shock_burst"), 1);
+        assert.ok(engine.targets[0].meters.thunder > 0);
+    });
+
+    test("雷暴云涌 3/5：每次电击累计灵蕴值，低星不累计", () => {
+        const rank1 = createEngine({
+            machineStones: [{ id: "thunder-guard", rank: 1 }],
+            lingyunSkill: "thunder-aegis",
+            duration: 2
+        });
+        quiesce(rank1);
+        rank1.triggerThunderGuardCloud(stoneOf(rank1, "thunder-guard"));
+        rank1.simulate();
+
+        const rank3 = createEngine({
+            machineStones: [{ id: "thunder-guard", rank: 3 }],
+            lingyunSkill: "thunder-aegis",
+            duration: 2
+        });
+        quiesce(rank3);
+        rank3.triggerThunderGuardCloud(stoneOf(rank3, "thunder-guard"));
+        rank3.simulate();
+
+        assert.equal(rank1.targets[0].meters.thunder, 0);
+        assert.ok(rank3.targets[0].meters.thunder > 0);
+    });
+
+    test("五雷珠 5/5：追击与持续伤害累计神雷值", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "five-thunder-orb", rank: 5 }],
+            lingyunSkill: "thunder-aegis",
+            duration: 8
+        });
+        quiesce(engine);
+        engine.triggerFiveThunderOrb(stoneOf(engine, "five-thunder-orb"));
+        engine.simulate();
+        assert.ok(count(engine, "machine_thunder_orb_dot") > 0);
+        assert.ok(engine.targets[0].meters.thunder > 0);
+    });
+
+    test("元素匠心石 2 级：对应元素增强提高 10%", () => {
+        const fire = createEngine({
+            machineStones: [{ id: "flame-body", rank: 1 }],
+            craftStone: { id: "fire-melt", level: 2 }
+        });
+        const ice = createEngine({
+            machineStones: [{ id: "frost-surge", rank: 1 }],
+            craftStone: { id: "ice-snow", level: 2 }
+        });
+        const wood = createEngine({
+            machineStones: [{ id: "rotten-gale", rank: 1 }],
+            craftStone: { id: "wood-bloom", level: 2 }
+        });
+        assert.ok(Math.abs(fire.getCraftElementMultiplier("flame-body") - 1.1) < 1e-9);
+        assert.ok(Math.abs(ice.getCraftElementMultiplier("frost-surge") - 1.1) < 1e-9);
+        assert.ok(Math.abs(wood.getCraftElementMultiplier("rotten-gale") - 1.1) < 1e-9);
+    });
+
+    test("灵蕴催化 1 级：每层提高灵蕴累积效率", () => {
+        const base = createEngine({});
+        base.addMeter("fire", 1000, "test");
+
+        const one = createEngine({ craftStone: { id: "catalyst", level: 1 } });
+        one.addMeter("fire", 1000, "test");
+
+        const two = createEngine({ craftStone: { id: "catalyst", level: 1 } });
+        two.catalystStacks = 2;
+        two.addMeter("fire", 1000, "test");
+
+        assert.equal(base.targets[0].meters.fire, 1000);
+        assert.ok(Math.abs(one.targets[0].meters.fire - 1100) < 1e-6);
+        assert.ok(Math.abs(two.targets[0].meters.fire - 1200) < 1e-6);
+    });
+});

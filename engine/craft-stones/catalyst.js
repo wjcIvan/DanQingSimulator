@@ -27,10 +27,12 @@
         amplifyBase(engine, stone) {
             return stone.level >= 2 ? 1 + (stone.params.amplifyBaseBonus || 0) : 1;
         },
-        // 灵蕴催化 1 级：每层催化提高灵蕴累积效率。
+        // 灵蕴催化 1 级：至少获得 1 层催化，每层催化提高灵蕴累积效率。
         meterEfficiency(engine, stone) {
-            if (stone.level < 1 || engine.catalystStacks <= 0) return 1;
-            return 1 + engine.catalystStacks * (stone.params.meterEfficiencyPerStack || 0);
+            if (stone.level < 1) return 1;
+            const maxStacks = stone.params.maxStacks || 2;
+            const stacks = Math.max(1, Math.min(engine.catalystStacks || 0, maxStacks));
+            return 1 + stacks * (stone.params.meterEfficiencyPerStack || 0);
         }
     };
     if (typeof module !== "undefined" && module.exports) module.exports = def;
