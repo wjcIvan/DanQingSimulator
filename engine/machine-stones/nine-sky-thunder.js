@@ -6,10 +6,10 @@
         id: "nine-sky-thunder",
         name: "九霄雷动",
         element: "thunder",
-        baseEffectText: "神雷激化触发时获得九霄雷动效果，在其后的数秒内，额外召唤雷电打击目标造成神雷伤害和神雷恢复效果；",
-        upgradeText: "2/5：雷电的基础伤害和气血恢复效果提高；\n\n3/5：雷电的基础伤害和气血恢复效果提高，九霄雷动现在会累积神雷值，并使自身获得数秒的灵蕴催化效果：自身所有灵蕴累积效率提升；\n\n4/5：雷电的基础伤害和气血恢复效果提高；\n\n5/5：雷电的基础伤害和气血恢复效果提高，九霄雷动召唤的雷电数量增加。",
+        baseEffectText: "神雷激化触发时获得九霄雷动效果，在其后的2秒内，额外召唤2道雷电打击目标造成19652神雷伤害和6550神雷恢复效果；",
+        upgradeText: "2/5：雷电的基础伤害和气血恢复效果提高37.5%；\n\n3/5：雷电的基础伤害和气血恢复效果提高37.5%，九霄雷动现在会累积400灵蕴值，并使自己获得灵蕴催化效果：15秒内自身所有灵蕴累积效率提升10%；\n\n4/5：雷电的基础伤害和气血恢复效果提高37.5%；\n\n5/5：雷电的基础伤害和气血恢复效果提高37.5%，九霄雷动召唤的雷电数量+2。",
         mechanics: ["on_thunder_amplify"],
-        params: { damage: { base: 27506, perStar: 10314.75 }, bolts: 3, duration: 4, boltsAtRank5: 2, catalystBonus: 0.15, catalystDuration: 5 }, // 【待S5确认】临时数值
+        params: { damage: { base: 19652, perStar: 7369.5 }, bolts: 2, duration: 2, boltsAtRank5: 2, meterAtRank3: 400, catalystBonus: 0.1, catalystDuration: 15 },
         onEvent(engine, stone, eventType, event) {
             // 九霄雷动：神雷激化触发。
             if (eventType !== EVENTS.ELEMENT_AMPLIFY) return;

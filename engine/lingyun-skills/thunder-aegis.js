@@ -7,8 +7,8 @@
         element: "thunder",
         castTime: 1.3,
         cooldown: 60,
-        baseEffectText: "以自身为中心释放神雷，造成伤害并多次触发连锁闪电，累计灵蕴值。",
-        params: { damage: 187960, chainDuration: 10, chainInterval: 2, meterPerCast: 5000 },
+        baseEffectText: "引动雷电，立刻震击周围的所有敌人和队友，造成216000伤害和86400神雷恢复效果，并在10秒内每2秒触发一次连锁闪电命中最多3队友和3名敌人，造成64800神雷伤害或25920神雷恢复效果，每次累计1500灵蕴值，承伤职能气血恢复效果降低50%，输出职能气血恢复效果降低75%。自身还会立刻获得27000神雷护盾，承伤职能的护盾效果提高500%。",
+        params: { damage: 216000, chainDuration: 10, chainInterval: 2, chainDamage: 64800, chainMeterPerHit: 1500, maxChainTargets: 3, meterPerCast: 0 },
         cast(engine, skill, cast) {
             const { castEndAt, totalMultiplier } = cast;
             if (castEndAt <= engine.duration) {

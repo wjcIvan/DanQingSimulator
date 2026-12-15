@@ -7,20 +7,20 @@
         element: "ice",
         castTime: 4,
         cooldown: 90,
-        baseEffectText: "引导霜冻射线，持续造成多段伤害，并附加灵蕴值。",
-        params: { damage: 495005, tickInterval: 0.3, meterPerCast: 5000 },
+        baseEffectText: "引导霜冻射线，对前方区域的所有敌人持续造成7段114286伤害，并附加4200灵蕴值。",
+        params: { damage: 800002, segmentCount: 7, meterPerCast: 4200 },
         cast(engine, skill, cast) {
             const { castTime, castEndAt, totalMultiplier } = cast;
             if (castEndAt <= engine.duration) {
-                const tickCount = Math.max(1, Math.round(castTime));
+                const segmentCount = skill.params.segmentCount || 7;
                 // 寒潮冰涌 3/5：凝冰霜华本体伤害提高。
-                const perTick = ((skill.params.damage || 0) / tickCount)
+                const perTick = ((skill.params.damage || 0) / segmentCount)
                     * (1 + (engine.effects.ice.craftStoneDamageBonus || 0));
-                for (let i = 1; i <= tickCount; i += 1) {
-                    engine.scheduleEvent(engine.time + i, () => {
+                for (let i = 1; i <= segmentCount; i += 1) {
+                    const delay = castTime * i / segmentCount;
+                    engine.scheduleEvent(engine.time + delay, () => {
                         engine.addDamage(perTick * engine.targetCount * totalMultiplier, skill.id, "craft_stone");
                         engine.consumeColdTideCharge();
-                        engine.consumeFrostCrystalSpikeCharge(skill.id);
                         // 霜寒破裂 3/5：凝冰霜华命中时缩短其生效间隔。
                         engine.reduceFrostShatterInterval();
                     });

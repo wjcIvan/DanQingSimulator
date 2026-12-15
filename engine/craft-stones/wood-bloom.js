@@ -7,9 +7,9 @@
         category: "element",
         element: "wood",
         maxLevel: 3,
-        baseEffectText: "强化苍木类机巧石与苍木伤害。",
-        upgrades: ["腐木瘴风、碧藤缚灵基础伤害提高 10%【待S5确认】。", "木增强提高 10%【待S5确认】。", "触发腐木瘴风时，额外造成 25042 苍木伤害，并使青芜浮生冷却减少 1 秒【待S5确认】。"],
-        params: { machineBaseDamageBonus: 0.1, woodElementBonus: 0.1, rottenGaleExtraDamage: 25042, cooldownReduction: 1 },
+        baseEffectText: "碧藤缚灵基础伤害和气血回复效果提高30%；",
+        upgrades: ["碧藤缚灵基础伤害和气血回复效果提高30%；", "木增强提高10%；", "敌方触发腐木瘴风时，额外造成28777苍木伤害，并减少0.5秒青芜浮生的冷却时间。"],
+        params: { machineBaseDamageBonus: 0.3, woodElementBonus: 0.1, rottenGaleExtraDamage: 28777, cooldownReduction: 0.5 },
         // 苍木·绽放 3 级：触发腐木瘴风时额外造成苍木伤害并减少青芜浮生冷却。
         onRottenGale(engine, stone) {
             if (stone.level < 3) return;
@@ -30,7 +30,7 @@
         },
         // 苍木·绽放 1 级：指定同元素机巧石基础伤害提高。
         machineBase(engine, stone, sourceId) {
-            return engine.getElementCraftMachineBase(stone, sourceId, ["rotten-gale", "paper-forest"]);
+            return engine.getElementCraftMachineBase(stone, sourceId, ["paper-forest"]);
         }
     };
     if (typeof module !== "undefined" && module.exports) module.exports = def;

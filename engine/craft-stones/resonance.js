@@ -8,16 +8,16 @@
         category: "general",
         element: null,
         maxLevel: 3,
-        baseEffectText: "灵蕴技能命中的目标获得共鸣效果，在数秒内每秒受到伤害。",
-        upgrades: ["灵蕴技能命中目标时触发共鸣：目标在 5 秒内每秒受到 20000 伤害【待S5确认】。", "全元素增强提高 5%，全元素抵抗提高 5%【待S5确认】。", "触发任意灵蕴激化后，灵蕴技能冷却减少 5 秒，该效果每 5 秒至多触发一次。"],
-        params: { dotDamage: 20000, dotDuration: 5, dotInterval: 1, allElementBonus: 0.05, cooldownReductionOnAmplify: 5, cooldownReductionICD: 5 },
+        baseEffectText: "灵蕴技能对命中的目标触发共鸣效果，使目标在30秒内，每秒造成13347伤害；",
+        upgrades: ["灵蕴技能对命中的目标触发共鸣效果，使目标在30秒内，每秒造成13347伤害；", "全元素增强提高6%，全元素抵抗提高6%；", "触发任意灵蕴激化后，灵蕴技能的冷却减少5%，该效果每5秒至多触发一次。"],
+        params: { dotDamage: 13347, dotDuration: 30, dotInterval: 1, allElementBonus: 0.06, cooldownReductionPercent: 0.05, cooldownReductionICD: 5 },
         onEvent(engine, stone, eventType) {
-            // 灵蕴共鸣 1 级：灵蕴技命中后，目标在数秒内每秒受到伤害。
+            // 灵蕴共鸣 1 级：灵蕴技命中后，目标在30秒内每秒受到13347伤害。
             if (eventType === EVENTS.CRAFT_LINGYUN_CAST) {
                 if (stone.level < 1) return;
                 const p = stone.params;
                 const damage = p.dotDamage || 0;
-                const duration = Math.max(1, p.dotDuration || 5);
+                const duration = Math.max(1, p.dotDuration || 30);
                 const interval = Math.max(0.1, p.dotInterval || 1);
                 for (let t = interval; t <= duration + 1e-9; t += interval) {
                     engine.scheduleEvent(engine.time + t, () => {
@@ -26,15 +26,16 @@
                 }
                 return;
             }
-            // 灵蕴共鸣 3 级：触发激化后灵蕴技冷却减少，内置冷却 5 秒。
+            // 灵蕴共鸣 3 级：触发激化后灵蕴技冷却减少 5%（按剩余冷却计），内置冷却 5 秒。
             if (eventType === EVENTS.CRAFT_AMPLIFY) {
                 if (stone.level < 3 || engine.time < engine.resonanceIcdExpiresAt) return;
-                const cd = stone.params.cooldownReductionOnAmplify || 0;
+                const percent = stone.params.cooldownReductionPercent || 0.05;
                 const icd = stone.params.cooldownReductionICD || 5;
                 const before = engine.lingyunState.nextCastAt;
-                engine.lingyunState.nextCastAt = Math.max(engine.time, before - cd);
+                const remaining = Math.max(0, before - engine.time);
+                engine.lingyunState.nextCastAt = engine.time + remaining * (1 - percent);
                 engine.resonanceIcdExpiresAt = engine.time + icd;
-                engine.addLog("buff", stone.id, `灵蕴技冷却 -${cd}s`, {
+                engine.addLog("buff", stone.id, `灵蕴技冷却 -${Math.round(percent * 100)}%`, {
                     buff: "resonance_cdr",
                     cooldownBefore: Number(before.toFixed(1)),
                     cooldownAfter: Number(engine.lingyunState.nextCastAt.toFixed(1))

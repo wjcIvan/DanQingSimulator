@@ -8,14 +8,14 @@
         category: "element",
         element: "fire",
         maxLevel: 3,
-        baseEffectText: "强化天火类机巧石与天火伤害。",
-        upgrades: ["爆焰燃空、烈火燎原基础伤害提高 10%【待S5确认】。", "火增强提高 10%【待S5确认】。", "释放灼灼天炎后的 5 秒内，所有天火伤害有 20% 概率对目标追加一次熔火，造成 20000 天火伤害【待S5确认】。"],
-        params: { machineBaseDamageBonus: 0.1, fireElementBonus: 0.1, meltProcChance: 0.2, meltDuration: 5, meltDamage: 20000 },
+        baseEffectText: "爆焰燃空、烈火燎原基础伤害提高40%；",
+        upgrades: ["爆焰燃空、烈火燎原基础伤害提高40%；", "火增强提高12%；", "释放灼灼天炎后的60秒内，所有天火伤害都有50%概率对目标追加一次熔火效果，造成38536天火伤害。"],
+        params: { machineBaseDamageBonus: 0.4, fireElementBonus: 0.12, meltProcChance: 0.5, meltDuration: 60, meltDamage: 38536 },
         onEvent(engine, stone, eventType, event) {
-            // 天火·熔火 3 级：灼灼天炎后的窗口内，天火伤害概率追加熔火。
+            // 天火·熔火 3 级：灼灼天炎后的 60 秒内，天火伤害概率追加熔火。
             if (eventType !== EVENTS.CRAFT_LINGYUN_CAST_END) return;
             if (event.stoneId !== "blazing-skyfire" || stone.level < 3) return;
-            engine.fireMeltExpiresAt = engine.time + (stone.params.meltDuration || 5);
+            engine.fireMeltExpiresAt = engine.time + (stone.params.meltDuration || 60);
         },
         onDamage(engine, stone, cardId, mechanic) {
             // 用 mechanic 自身标记防止熔火伤害再次触发熔火，避免递归。

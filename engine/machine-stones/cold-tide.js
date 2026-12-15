@@ -6,12 +6,12 @@
         id: "cold-tide",
         name: "寒潮冰涌",
         element: "ice",
-        baseEffectText: "进入战斗及之后每数秒获得寒潮冰涌效果：下一次攻击引发寒潮，向敌人位置推进，对命中的所有敌人造成玄冰伤害，并对命中的敌人累加玄冰值；",
-        upgradeText: "2/5：寒潮冰涌的基础伤害提高；\n\n3/5：寒潮冰涌的基础伤害提高，凝冰霜华的基础伤害提高；\n\n4/5：寒潮冰涌的基础伤害提高；\n\n5/5：寒潮冰涌的基础伤害提高，凝冰霜华在其持续期间最多向前方释放数道寒潮，累积的灵蕴值提升。",
+        baseEffectText: "进入战斗时及之后每20秒获得寒潮冰涌效果：下一次攻击引发寒潮，向敌人位置推进，对命中的所有敌人造成71930玄冰伤害；",
+        upgradeText: "2/5：寒潮冰涌的基础伤害提高37.5%；\n\n3/5：寒潮冰涌的基础伤害提高37.5%，寒潮冰涌对命中的敌人累加1000灵蕴值，凝冰霜华的基础伤害提高30%；\n\n4/5：寒潮冰涌的基础伤害提高37.5%；\n\n5/5：寒潮冰涌的基础伤害提高37.5%，凝冰霜华在其持续期间最多向前方释放4道寒潮，累积的灵蕴值提升至2000。",
         mechanics: ["periodic_next_attack"],
-        params: { damage: { base: 38144, perStar: 14304 }, interval: 15, chargeDelay: 2, frostGloryBonusAtRank3: 0.3, meter: { base: 1000, perStar: 250 }, wavesAtRank5: 4 }, // 【待S5确认】临时数值
+        params: { damage: { base: 71930, perStar: 26973.75 }, interval: 20, chargeDelay: 2, frostGloryBonusAtRank3: 0.3, meter: 1000, meterAtRank5: 2000, wavesAtRank5: 4 },
         interval(engine, stone) {
-            return stone.params.interval || 15;
+            return stone.params.interval || 20;
         },
         tick(engine, stone) {
             engine.grantColdTideCharge(stone);

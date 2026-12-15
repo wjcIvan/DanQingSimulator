@@ -99,8 +99,8 @@ describe("机巧石定义与星级参数", () => {
 
 describe("星级门控：init 常驻效果", () => {
     const gates = [
-        { id: "frost-surge", path: ["ice", "freezeMeterBonus"], from: 5 },
-        { id: "frost-rain", path: ["ice", "amplifyDamageBonus"], from: 3 },
+        { id: "frost-surge", path: ["ice", "freezeMeterBonus"], from: 3 },
+        { id: "frost-rain", path: ["ice", "amplifyDamageBonus"], from: 5 },
         { id: "cold-tide", path: ["ice", "craftStoneDamageBonus"], from: 3 },
         { id: "fireburst", path: ["fire", "amplifyDamageBonus"], from: 3 },
         { id: "blazing-land", path: ["fire", "craftStoneDamageBonus"], from: 3 },
@@ -123,14 +123,14 @@ describe("星级门控：init 常驻效果", () => {
 });
 
 describe("冰系机巧石", () => {
-    test("凛霜寒涌：3/5 起释放第二段，1-2 星没有", () => {
+    test("凛霜寒涌：5/5 起释放第二段，1-4 星没有", () => {
         for (const rank of [1, 2, 3, 4, 5]) {
             const engine = createEngine("frost-surge", rank, { duration: 4 });
             quiesce(engine);
             engine.triggerAmplify("ice", "target");
             engine.simulate();
             assert.equal(count(engine, "machine_ice_amplify"), 1, `${rank} 星第一段`);
-            assert.equal(count(engine, "machine_ice_amplify_second"), rank >= 3 ? 1 : 0, `${rank} 星第二段`);
+            assert.equal(count(engine, "machine_ice_amplify_second"), rank >= 5 ? 1 : 0, `${rank} 星第二段`);
         }
     });
 
@@ -150,29 +150,29 @@ describe("冰系机巧石", () => {
             const stone = stoneOf(engine, "frost-shatter");
             stone.nextAt = 20;
             engine.reduceFrostShatterInterval();
-            assert.equal(stone.nextAt, rank >= 3 ? 17 : 20, `${rank} 星`);
+            assert.equal(stone.nextAt, rank >= 3 ? 15 : 20, `${rank} 星`);
         }
     });
 
-    test("霜刺寒雨：冻结触发伤害；5/5 才获得灵蕴催化", () => {
+    test("霜刺寒雨：冻结触发伤害；3/5 起获得灵蕴催化", () => {
         for (const rank of [1, 2, 3, 4, 5]) {
             const engine = createEngine("frost-rain", rank, { duration: 4 });
             quiesce(engine);
             engine.triggerAmplify("ice", "target");
             engine.simulate();
             assert.equal(count(engine, "machine_frost_rain"), 1, `${rank} 星伤害`);
-            assert.equal(engine.meterEfficiencyBuffs.length, rank >= 5 ? 1 : 0, `${rank} 星灵蕴催化`);
+            assert.equal(engine.meterEfficiencyBuffs.length, rank >= 3 ? 1 : 0, `${rank} 星灵蕴催化`);
         }
     });
 
-    test("寒冰风暴：3/5 起持续 8 秒，5/5 每跳概率碎裂", () => {
+    test("寒冰风暴：3/5 起持续 10 秒，5/5 每跳概率碎裂", () => {
         for (const rank of [1, 2, 3, 4, 5]) {
             const engine = createEngine("frost-crystal-spike", rank, { duration: 12 });
             quiesce(engine);
             engine.random = () => 0;
             engine.triggerFrostCrystalSpike(stoneOf(engine, "frost-crystal-spike"));
             engine.simulate();
-            const ticks = rank >= 3 ? 8 : 5;
+            const ticks = rank >= 3 ? 10 : 6;
             assert.equal(count(engine, "machine_frost_crystal_spike"), ticks, `${rank} 星跳数`);
             assert.equal(count(engine, "machine_frost_crystal_shatter"), rank >= 5 ? ticks : 0, `${rank} 星碎裂`);
         }
@@ -202,8 +202,8 @@ describe("火系机巧石", () => {
             const engine = createEngine("fire-meteor", rank, { duration: 12 });
             quiesce(engine);
             engine.triggerFireMeteor(stoneOf(engine, "fire-meteor"), "machine_periodic");
-            assert.equal(engine.insightStacks, rank >= 5 ? 1 : 0, `${rank} 星洞察`);
-            assert.equal(engine.targets[0].meters.fire, rank >= 5 ? 3000 : 2000, `${rank} 星灵蕴值`);
+            assert.equal(engine.insightStacks, rank >= 5 ? 5 : 0, `${rank} 星洞察`);
+            assert.equal(engine.targets[0].meters.fire, rank >= 5 ? 2000 : 0, `${rank} 星灵蕴值`);
             engine.simulate();
             assert.equal(count(engine, "machine_periodic"), 1, `${rank} 星主伤害`);
             assert.equal(count(engine, "machine_fire_meteor_burn"), rank >= 3 ? 10 : 0, `${rank} 星灼烧`);
@@ -229,7 +229,7 @@ describe("火系机巧石", () => {
         }
     });
 
-    test("烈火燎原：天火结束生成烈焰之地；5/5 施法开始才有灵蕴增伤", () => {
+    test("烈火燎原：天火结束生成烈火燎原；5/5 施法开始才有灵蕴增伤", () => {
         for (const rank of [1, 2, 3, 4, 5]) {
             const engine = createEngine("blazing-land", rank, { duration: 9 });
             quiesce(engine);
@@ -237,7 +237,7 @@ describe("火系机巧石", () => {
             assert.equal(stoneOf(engine, "blazing-land").linyinExpiresAt || 0, rank >= 5 ? 15 : 0, `${rank} 星灵蕴增伤`);
             engine.dispatchMachineStones(EVENTS.CRAFT_STONE_CAST_END, { stoneId: "blazing-skyfire" });
             engine.simulate();
-            assert.equal(count(engine, "machine_blazing_land"), 8, `${rank} 星烈焰之地`);
+            assert.equal(count(engine, "machine_blazing_land"), 8, `${rank} 星烈火燎原`);
         }
     });
 
@@ -246,7 +246,7 @@ describe("火系机巧石", () => {
             const engine = createEngine("flame-body", rank);
             quiesce(engine);
             engine.triggerFlameBody(stoneOf(engine, "flame-body"), "machine_flame_body");
-            assert.equal(engine.targets[0].meters.fire, rank >= 3 ? 1500 : 0, `${rank} 星`);
+            assert.equal(engine.targets[0].meters.fire, rank >= 3 ? 500 : 0, `${rank} 星`);
         }
     });
 
@@ -283,7 +283,7 @@ describe("火系机巧石", () => {
 });
 
 describe("木系机巧石", () => {
-    test("腐木瘴风：苍木绽放触发；5/5 青芜浮生结束额外触发一次", () => {
+    test("腐木瘴风：苍木绽放触发；5/5 青芜浮生结束在 6 秒内额外触发 3 次", () => {
         for (const rank of [1, 2, 3, 4, 5]) {
             const bloomEngine = createEngine("rotten-gale", rank, { duration: 7 });
             quiesce(bloomEngine);
@@ -291,22 +291,23 @@ describe("木系机巧石", () => {
             bloomEngine.simulate();
             assert.equal(count(bloomEngine, "machine_rotten_gale"), 3, `${rank} 星绽放触发`);
 
-            const castEngine = createEngine("rotten-gale", rank);
+            const castEngine = createEngine("rotten-gale", rank, { duration: 10 });
             quiesce(castEngine);
             castEngine.dispatchMachineStones(EVENTS.CRAFT_STONE_CAST_END, { stoneId: "verdant-life" });
-            assert.equal(count(castEngine, "machine_rotten_gale"), rank >= 5 ? 1 : 0, `${rank} 星施法额外触发`);
+            castEngine.simulate();
+            assert.equal(count(castEngine, "machine_rotten_gale"), rank >= 5 ? 3 : 0, `${rank} 星施法额外触发`);
         }
     });
 
     test("碧藤缚灵：3/5 起叠灵蕴增伤，5/5 才附带持续伤害", () => {
         for (const rank of [1, 2, 3, 4, 5]) {
-            const engine = createEngine("paper-forest", rank, { duration: 7 });
+            const engine = createEngine("paper-forest", rank, { duration: 20 });
             quiesce(engine);
             engine.triggerPaperForest(stoneOf(engine, "paper-forest"));
             engine.simulate();
-            assert.equal(count(engine, "machine_paper_forest"), 5, `${rank} 星藤蔓`);
-            assert.equal(engine.lingyunDamageBuffs.length, rank >= 3 ? 5 : 0, `${rank} 星灵蕴增伤层数`);
-            assert.equal(count(engine, "machine_paper_forest_dot"), rank >= 5 ? 25 : 0, `${rank} 星持续伤害`);
+            assert.equal(count(engine, "machine_paper_forest"), 4, `${rank} 星藤蔓`);
+            assert.equal(engine.lingyunDamageBuffs.length, rank >= 3 ? 2 : 0, `${rank} 星灵蕴增伤层数`);
+            assert.equal(count(engine, "machine_paper_forest_dot"), rank >= 5 ? 60 : 0, `${rank} 星持续伤害`);
         }
     });
 
@@ -317,66 +318,67 @@ describe("木系机巧石", () => {
         }
     });
 
-    test("神木骰：5/5 累积 3 次脉冲后获得六六大顺，低星没有", () => {
+    test("神木骰：5/5 累积 3 次脉冲后获得神木骰效果，低星没有", () => {
         for (const rank of [1, 2, 3, 4, 5]) {
             const engine = createEngine("wood-dice", rank);
             quiesce(engine);
             engine.random = () => 0;
             const stone = stoneOf(engine, "wood-dice");
             for (let i = 0; i < 3; i += 1) engine.triggerWoodDicePulse(stone);
-            assert.equal(engine.effects.wood.luckStacks, rank >= 5 ? 3 : 0, `${rank} 星六六大顺`);
+            assert.equal(stone.pulseStacks || 0, rank >= 5 ? 1 : 0, `${rank} 星神木骰`);
         }
     });
 
-    test("木引青灵：3/5 起持续时间延长，攻击次数增加", () => {
+    test("木引青灵：5/5 起持续时间延长，攻击次数增加", () => {
         for (const rank of [1, 2, 3, 4, 5]) {
             const engine = createEngine("wood-spirit", rank, { duration: 37 });
             quiesce(engine);
             engine.triggerWoodSpirit(stoneOf(engine, "wood-spirit"), 1);
             engine.simulate();
-            assert.equal(count(engine, "machine_wood_spirit"), rank >= 3 ? 18 : 15, `${rank} 星攻击次数`);
+            assert.equal(count(engine, "machine_wood_spirit"), rank >= 5 ? 8 : 4, `${rank} 星攻击次数`);
         }
     });
 
-    test("木引青灵：5/5 攻击时减少青芜浮生冷却，低星不减少", () => {
+    test("木引青灵：3/5 起攻击时减少青芜浮生冷却，低星不减少", () => {
         for (const rank of [1, 2, 3, 4, 5]) {
             const engine = createEngine("wood-spirit", rank, { duration: 37 });
             quiesce(engine);
             engine.lingyunState.nextCastAt = 100;
             engine.triggerWoodSpirit(stoneOf(engine, "wood-spirit"), 1);
             engine.simulate();
-            assert.equal(engine.lingyunState.nextCastAt, rank >= 5 ? 82 : 100, `${rank} 星冷却`);
+            const expected = rank >= 5 ? 92 : (rank >= 3 ? 96 : 100);
+            assert.equal(engine.lingyunState.nextCastAt, expected, `${rank} 星冷却`);
         }
     });
 
     test("裂地崩：3/5 起附带回响，1-2 星没有", () => {
         for (const rank of [1, 2, 3, 4, 5]) {
-            const engine = createEngine("earth-rift", rank, { duration: 7 });
+            const engine = createEngine("earth-rift", rank, { duration: 17 });
             quiesce(engine);
             engine.triggerEarthRift(stoneOf(engine, "earth-rift"));
             engine.simulate();
-            assert.equal(count(engine, "machine_earth_rift_echo"), rank >= 3 ? 6 : 0, `${rank} 星回响`);
+            assert.equal(count(engine, "machine_earth_rift_echo"), rank >= 3 ? 15 : 0, `${rank} 星回响`);
         }
     });
 
-    test("裂地崩：5/5 召唤间隔由 20 秒缩短为 14 秒", () => {
+    test("裂地崩：5/5 召唤间隔由 60 秒缩短为 30 秒", () => {
         for (const rank of [1, 5]) {
-            const engine = createEngine("earth-rift", rank, { duration: 50 });
+            const engine = createEngine("earth-rift", rank, { duration: 70 });
             freezeLingyun(engine);
             engine.simulate();
-            assert.equal(count(engine, "machine_earth_rift"), rank >= 5 ? 4 : 3, `${rank} 星召唤次数`);
+            assert.equal(count(engine, "machine_earth_rift"), rank >= 5 ? 3 : 2, `${rank} 星召唤次数`);
         }
     });
 });
 
 describe("雷系机巧石", () => {
-    test("惊雷戟：3/5 起额外发射 2 发", () => {
+    test("惊雷戟：3/5 起额外发射 3 发", () => {
         for (const rank of [1, 2, 3, 4, 5]) {
             const engine = createEngine("thunder-spear", rank, { duration: 1 });
             quiesce(engine);
             engine.triggerThunderSpear(stoneOf(engine, "thunder-spear"));
             engine.simulate();
-            assert.equal(count(engine, "machine_thunder_spear"), rank >= 3 ? 5 : 3, `${rank} 星`);
+            assert.equal(count(engine, "machine_thunder_spear"), rank >= 3 ? 6 : 3, `${rank} 星`);
         }
     });
 
@@ -420,28 +422,28 @@ describe("雷系机巧石", () => {
             engine.triggerFiveThunderOrb(stoneOf(engine, "five-thunder-orb"));
             engine.simulate();
             assert.equal(count(engine, "machine_thunder_orb"), 1, `${rank} 星主伤害`);
-            assert.equal(count(engine, "machine_thunder_orb_flight"), rank >= 5 ? 2 : 0, `${rank} 星追击电击`);
-            assert.equal(count(engine, "machine_thunder_orb_dot"), rank >= 5 ? 5 : 0, `${rank} 星持续伤害`);
+            assert.equal(count(engine, "machine_thunder_orb_flight"), rank >= 5 ? 1 : 0, `${rank} 星追击电击`);
+            assert.equal(count(engine, "machine_thunder_orb_dot"), rank >= 5 ? 6 : 0, `${rank} 星持续伤害`);
         }
     });
 
-    test("雷暴云涌：3/5 起电击频率翻倍", () => {
+    test("雷暴云涌：3/5 起电击频率提高 50%", () => {
         for (const rank of [1, 2, 3, 4, 5]) {
-            const engine = createEngine("thunder-guard", rank, { duration: 7 });
+            const engine = createEngine("thunder-guard", rank, { duration: 12 });
             quiesce(engine);
             engine.triggerThunderGuardCloud(stoneOf(engine, "thunder-guard"));
             engine.simulate();
-            assert.equal(count(engine, "machine_thunder_guard_cloud"), rank >= 3 ? 12 : 6, `${rank} 星`);
+            assert.equal(count(engine, "machine_thunder_guard_cloud"), rank >= 3 ? 15 : 10, `${rank} 星`);
         }
     });
 
-    test("雷暴云涌：5/5 天雷护佑结束额外生成一次雷暴云", () => {
+    test("雷暴云涌：5/5 雷佑灵光结束额外生成一次雷暴云", () => {
         for (const rank of [1, 2, 3, 4, 5]) {
-            const engine = createEngine("thunder-guard", rank, { duration: 7 });
+            const engine = createEngine("thunder-guard", rank, { duration: 12 });
             quiesce(engine);
             engine.dispatchMachineStones(EVENTS.CRAFT_STONE_CAST_END, { stoneId: "thunder-aegis" });
             engine.simulate();
-            assert.equal(count(engine, "machine_thunder_guard_cloud"), rank >= 5 ? 12 : 0, `${rank} 星`);
+            assert.equal(count(engine, "machine_thunder_guard_cloud"), rank >= 5 ? 15 : 0, `${rank} 星`);
         }
     });
 
@@ -452,7 +454,7 @@ describe("雷系机巧石", () => {
             engine.triggerNineSkyThunder(stoneOf(engine, "nine-sky-thunder"));
             assert.equal(engine.meterEfficiencyBuffs.length, rank >= 3 ? 1 : 0, `${rank} 星灵蕴催化`);
             engine.simulate();
-            assert.equal(count(engine, "machine_nine_sky_thunder"), rank >= 5 ? 5 : 3, `${rank} 星雷电数量`);
+            assert.equal(count(engine, "machine_nine_sky_thunder"), rank >= 5 ? 4 : 2, `${rank} 星雷电数量`);
         }
     });
 });

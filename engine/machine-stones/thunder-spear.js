@@ -6,12 +6,12 @@
         id: "thunder-spear",
         name: "惊雷戟",
         element: "thunder",
-        baseEffectText: "战斗中每经过数秒，向选中目标发射多发惊雷戟，每次造成神雷伤害；",
-        upgradeText: "2/5：惊雷戟的基础伤害提高；\n\n3/5：惊雷戟的基础伤害提高，惊雷戟现在额外发射数次，并累计灵蕴值；\n\n4/5：惊雷戟的基础伤害提高；\n\n5/5：惊雷戟的基础伤害提高，惊雷戟会朝雷佑灵光期间触发的闪电链命中的目标发射。",
+        baseEffectText: "战斗中每经过15秒，向选中目标发射3发惊雷戟，每次造成4762神雷伤害；",
+        upgradeText: "2/5：惊雷戟的基础伤害提高37.5%；\n\n3/5：惊雷戟的基础伤害提高37.5%，惊雷戟现在额外发射3次，并累计300灵蕴值；\n\n4/5：惊雷戟的基础伤害提高37.5%；\n\n5/5：惊雷戟的基础伤害提高37.5%，惊雷戟会朝雷佑灵光期间触发的闪电链命中的目标发射。",
         mechanics: ["on_chain_hit"],
-        params: { damage: { base: 15000, perStar: 5625 }, interval: 8, spears: 3, extraSpearsAtRank3: 2, meterAtRank3: 500 }, // 【待S5确认】临时数值
+        params: { damage: { base: 4762, perStar: 1785.75 }, interval: 15, spears: 3, extraSpearsAtRank3: 3, meterAtRank3: 300 },
         interval(engine, stone) {
-            return stone.params.interval || 8;
+            return stone.params.interval || 15;
         },
         tick(engine, stone) {
             engine.triggerThunderSpear(stone);

@@ -145,15 +145,16 @@
     const FLAME_BODY_DURATION = 12;
     const FLAME_BODY_TICK_INTERVAL = 1;
     const ELEMENT_TRIGGER_THRESHOLD = 10000;
-    // 洞察默认每层增伤：烈焰突袭 5/5 授予的洞察在未装备灵蕴洞察匠心石时也生效。【待S5确认】临时数值
+    // 洞察默认每层增伤：烈焰突袭 5/5 授予的洞察在未装备灵蕴洞察匠心石时也生效。
     const DEFAULT_INSIGHT_BONUS_PER_STACK = 0.03;
     // 四系激化的伤害参数。激化是内置逻辑，不依赖具体丹青是否在编，
     // 因此伤害统一归到内置来源，不再计入任何丹青的贡献。
     const AMPLIFY_DAMAGE = {
-        fire: { sourceId: "fire-amplify", tickDamage: 39181, interval: 2, duration: 10 },
-        ice: { sourceId: "ice-amplify", initialDamage: 43534, finalDamage: 85327 },
-        wood: { sourceId: "wood-amplify", tickDamage: 24916, bloomDamage: 72108, bloomEvery: 2 },
-        thunder: { sourceId: "thunder-amplify", damage: 93805 }
+        fire: { sourceId: "fire-amplify", tickDamage: 93628, interval: 2, duration: 10 },
+        ice: { sourceId: "ice-amplify", initialDamage: 109754, finalDamage: 135327 },
+        wood: { sourceId: "wood-amplify", tickDamage: 36608, bloomDamage: 51532, bloomEvery: 2 },
+        // 神雷激化：立刻 128073 + 30 秒每秒 7274 持续伤害（8-灵蕴调整）。
+        thunder: { sourceId: "thunder-amplify", damage: 128073, tickDamage: 7274, tickInterval: 1, duration: 30 }
     };
 
     // 内置激化来源的展示名。
@@ -187,7 +188,7 @@
         machine_periodic: "烈焰突袭·自爆",
         machine_fire_meteor_burn: "烈焰突袭·灼烧",
         machine_fire_tick: "赤焰天环",
-        machine_blazing_land: "烈焰之地",
+        machine_blazing_land: "烈火燎原",
         machine_flame_body: "爆焰燃空",
         machine_flame_body_self: "爆焰燃空·自身",
         machine_link: "神火迸发",
@@ -339,7 +340,7 @@
                 combustDelay: 1.5,
                 combustDamagePerExtraLayer: 0,
                 amplifyDamageBonus: 0,
-                // 烈火燎原 3/5：灼灼天炎本体基础伤害提高。【待S5确认】临时数值
+                // 烈火燎原 3/5：灼灼天炎本体基础伤害提高 20%。
                 craftStoneDamageBonus: 0,
                 triggerThreshold: null
             },
@@ -404,7 +405,7 @@
             const config = deckConfig || {};
             this.duration = Math.max(1, Number(options.duration) || 60);
             this.targetCount = Math.max(1, Number(options.targetCount) || 1);
-            // 聚簇目标数：贴身机制（雷霆震击互相伤害、震击爆炸及其神雷值累计）只作用于聚簇目标；
+            // 聚簇目标数：贴身机制（雷霆震击互相伤害、震击爆炸及其灵蕴值累计）只作用于聚簇目标；
             // 有射程机制（连锁闪电、五雷珠、激化）仍作用于全部目标。默认等于 targetCount（无聚簇区分）。
             this.clusterCount = Math.max(1, Math.min(this.targetCount, Number(options.clusterCount) || this.targetCount));
             this.seed = Number(options.seed) || Math.floor(Math.random() * 2147483647);
@@ -427,6 +428,7 @@
             this.lastSecondSample = 0;
             this.fireAmplifyState = null;
             this.woodAmplifyState = null;
+            this.thunderAmplifyState = null;
             // 雷霆震击是可刷新的单一状态；generation 用于让刷新前已排入队列的 tick/结束事件失效。
             this.thunderShockState = null;
             this.thunderShockGeneration = 0;
@@ -502,6 +504,10 @@
             if (stacks <= 0) return { multiplier: 1, stacks: 0, bonus: 0 };
             const bonus = stacks * this.insightBonusPerStack;
             this.insightStacks = 0;
+            const craftMod = this.getCraftModule();
+            if (craftMod && typeof craftMod.onInsightConsume === "function") {
+                craftMod.onInsightConsume(this, this.craftStone, stacks);
+            }
             return { multiplier: 1 + bonus, stacks, bonus };
         }
 
@@ -632,21 +638,22 @@
 
         // 全局灵蕴增伤乘区。所有 addDamage 都会乘上它，因此「所有丹青伤害提高 X%」
         // 这类效果都应挂在这里，而不是给某一发伤害单独补一笔。
+        // 所有「灵蕴伤害提高 X%」统一按加法合并进同一个乘区：同源多次触发只累加数值，不连乘。
         getLinyinMultiplier() {
-            let multiplier = 1;
+            let bonusSum = 0;
             const blazingLand = this.machineStoneMap ? this.machineStoneMap.get("blazing-land") : null;
             if (blazingLand && blazingLand.linyinExpiresAt && this.time <= blazingLand.linyinExpiresAt) {
-                multiplier *= 1 + (blazingLand.params.linyinBonus || 0);
+                bonusSum += blazingLand.params.linyinBonus || 0;
             }
             // ===== S5 匠心石「灵蕴伤害提高」统一 buff 区（唤灵/霜雪/雷诀等）=====
             if (this.lingyunDamageBuffs && this.lingyunDamageBuffs.length) {
                 this.lingyunDamageBuffs.forEach(buff => {
                     if (buff && this.time <= buff.expiresAt + 1e-9) {
-                        multiplier *= 1 + (buff.bonus || 0);
+                        bonusSum += buff.bonus || 0;
                     }
                 });
             }
-            return multiplier;
+            return 1 + bonusSum;
         }
 
         getDamageElement(sourceId) {
@@ -790,7 +797,7 @@
                 // 指定目标
                 processStore(this.targets[targetIndex].meters, `目标${targetIndex}`, targetIndex);
                 // wood-spirit 同步：指定单个目标时同步一次。
-                // 单灵蕴池下只有当前激活元素为木时才存在苍木值，跨系来源也应计入。
+                // 单灵蕴池下只有当前激活元素为木时才存在苍木灵蕴值，跨系来源也应计入。
                 if (this.activeLingyunElement === "wood" && this.machineStoneMap.has("wood-spirit")) {
                     this.syncWoodSpiritSelfMeter(adjustedAmount, sourceId);
                 }
@@ -806,7 +813,7 @@
             }
         }
 
-        // 木引青灵自身池同步：将苍木值同步到 selfMeters.wood，达到阈值时触发自身池激化。
+        // 木引青灵自身池同步：将苍木灵蕴值同步到 selfMeters.wood，达到阈值时触发自身池激化。
         syncWoodSpiritSelfMeter(amount, sourceId = null) {
             const selfBefore = this.selfMeters.wood;
             this.selfMeters.wood += amount;
@@ -862,10 +869,11 @@
         }
 
         // 神雷·雷诀 3 级：战斗中触发的神雷效果生效间隔减少 0.2 秒。
+        // 神雷·雷诀 3 级：周期触发的神雷效果间隔减少（返回比例，0.3 = 减少 30%）。
         getThunderEffectIntervalReduction() {
             const craft = this.craftStone;
             if (!craft || craft.id !== "thunder-verse" || craft.level < 3) return 0;
-            return (craft.params && craft.params.intervalReductionAtLevel3) || 0;
+            return (craft.params && craft.params.intervalReductionPercentAtLevel3) || 0;
         }
 
         tickMachineStones() {
@@ -878,7 +886,7 @@
                 if (typeof mod.tick === "function") mod.tick(this, stone);
                 // 雷诀 3 级只缩短神雷系机巧石的生效间隔。
                 const effectiveInterval = stone.element === "thunder"
-                    ? Math.max(0.5, interval - this.getThunderEffectIntervalReduction())
+                    ? Math.max(0.5, interval * (1 - this.getThunderEffectIntervalReduction()))
                     : interval;
                 stone.nextAt = this.time + effectiveInterval;
             });
@@ -990,7 +998,12 @@
             const interval = stone.params.chainInterval || 2;
             const sourceCard = {
                 id: stone.id,
-                params: { chainDamage: 9660, maxEnemyTargets: 3 }
+                element: stone.element || "thunder",
+                params: {
+                    chainDamage: stone.params.chainDamage || 64800,
+                    chainMeterPerHit: stone.params.chainMeterPerHit || 0,
+                    maxEnemyTargets: stone.params.maxChainTargets || 3
+                }
             };
             for (let delay = interval; delay <= duration + 1e-9; delay += interval) {
                 this.scheduleEvent(this.time + delay, () => {
@@ -1009,7 +1022,7 @@
             this.addMeter("fire", meter, stone.id);
             // 5/5：命中时获得灵蕴洞察，强化下一次灵蕴技。
             if (stone.rank >= 5) this.grantInsight(params.insightStacksAtRank5 || 1, stone.id);
-            // 3/5：自爆后每秒灼烧数秒（减速不影响 DPS，不建模）。
+            // 3/5：自爆后每秒 13762 天火伤害，持续 10 秒（减速不影响 DPS，不建模）。
             if (stone.rank >= 3 && params.burnDamage) {
                 const duration = params.burnDuration || 6;
                 const tick = Math.max(0.5, params.burnInterval || 1);
@@ -1053,9 +1066,9 @@
             for (let i = 0; i < waves; i += 1) {
                 this.scheduleEvent(this.time + i * waveInterval, () => {
                     this.addDamage((p.damage || 0) * this.targetCount, stone.id, "machine_paper_forest");
-                    // 3/5：命中使自身数秒内灵蕴伤害提高（可叠层，设上限）。
+                    // 3/5：命中使自身在 45 秒内灵蕴伤害提高 10%，最多叠 2 层。
                     if (stone.rank >= 3) this.addPaperForestVineBuff(stone);
-                    // 5/5：命中目标数秒内每秒受到苍木伤害并累加灵蕴值。
+                    // 5/5：命中目标 15 秒内每秒受到 32256 苍木伤害并累加 400 灵蕴值（按每跳累计）。
                     if (stone.rank >= 5) this.applyPaperForestDot(stone);
                 });
             }
@@ -1086,7 +1099,7 @@
             stone.pendingCharges += waves;
         }
 
-        // 寒潮冰涌：每数秒获得一层充能；“下一次攻击”以短延迟近似（无普攻系统）。
+        // 寒潮冰涌：每 20 秒获得一层充能；“下一次攻击”以短延迟近似（无普攻系统）。
         grantColdTideCharge(stone) {
             stone.pendingCharges += 1;
             const delay = stone.params.chargeDelay || 2;
@@ -1097,17 +1110,23 @@
             const p = stone.params;
             // 抵达后引爆造成伤害（治疗部分跳过）。
             this.addDamage((p.damage || 0) * this.targetCount, stone.id, "machine_thunder_orb");
+            // 3/5：命中后自身灵蕴伤害提高 3%，持续 20 秒。
+            if (stone.rank >= 3) {
+                this.addLingyunDamageBuff(
+                    p.lingyunBonusAtRank3 || 0,
+                    p.lingyunBuffDuration || 20,
+                    stone.id
+                );
+            }
             if (stone.rank >= 5) {
-                // 追击途中持续电击周围目标。
-                for (let i = 1; i <= 2; i += 1) {
-                    this.scheduleEvent(this.time + i * 0.5, () => {
-                        this.addDamage((p.flightShockDamage || 0) * this.targetCount, stone.id, "machine_thunder_orb_flight");
-                    });
-                }
-                // 爆炸后数秒内持续伤害并累加灵蕴值。
+                // 追击途中电击周围目标 1 次。
+                this.scheduleEvent(this.time + 0.5, () => {
+                    this.addDamage((p.flightShockDamage || 0) * this.targetCount, stone.id, "machine_thunder_orb_flight");
+                });
+                // 爆炸后 6 秒内每秒持续伤害并累加 200 灵蕴值（按每跳累计）。
                 const duration = p.dotDuration || 5;
                 for (let t = 1; t <= duration; t += 1) {
-                    this.scheduleEvent(this.time + 1 + t, () => {
+                    this.scheduleEvent(this.time + t, () => {
                         this.addDamage((p.dotDamage || 0) * this.targetCount, stone.id, "machine_thunder_orb_dot");
                         this.addMeter(stone.element, p.dotMeterPerTick || 0, stone.id);
                     });
@@ -1120,11 +1139,11 @@
             const attackInterval = params.attackInterval || 2;
             // 唤灵 1 级：召唤木引青灵时触发灵蕴增伤。
             this.triggerSummonLingyunBuff(stone.id);
-            const baseDuration = params.duration || 30;
+            const baseDuration = params.duration || 10;
             const durationMultiplier = this.getWoodSummonDurationMultiplier();
-            // 3/5：持续时间增加数秒。
+            // 5/5：持续时间增加 10 秒。
             const duration = baseDuration * durationMultiplier
-                + (stone.rank >= 3 ? (params.durationBonusAtRank3 || 0) : 0);
+                + (stone.rank >= 5 ? (params.durationBonusAtRank5 || 0) : 0);
             const attackCount = Math.max(1, Math.floor(duration / attackInterval));
             this.woodSummonExpiresAt.spirit = Math.max(this.woodSummonExpiresAt.spirit, this.time + duration);
             this.addLog("event", stone.id, `召唤 ${count} 只木引青灵（每只攻击 ${attackCount} 次，持续 ${Number(duration.toFixed(1))} 秒）`, {
@@ -1144,11 +1163,11 @@
                             true,
                             damage => `攻击造成 ${damage} 伤害`
                         );
-                        // 5/5：攻击时减少青芜浮生冷却。
-                        if (stone.rank >= 5 && this.lingyunState) {
+                        // 3/5：攻击时减少青芜浮生冷却。
+                        if (stone.rank >= 3 && this.lingyunState) {
                             this.lingyunState.nextCastAt = Math.max(
                                 this.time,
-                                this.lingyunState.nextCastAt - (params.cooldownReductionOnAttackAtRank5 || 0)
+                                this.lingyunState.nextCastAt - (params.cooldownReductionAtRank3 || 0)
                             );
                         }
                     });
@@ -1171,14 +1190,14 @@
             return mod.summonBase(this, this.craftStone);
         }
 
-        // 唤灵 3 级：召唤技能的召唤间隔减少。
+        // 唤灵 3 级：召唤技能的召唤间隔减少（返回比例，0.1 = 减少 10%）。
         getSummonIntervalReduction() {
             const mod = this.getCraftModule();
             if (!mod || typeof mod.summonInterval !== "function") return 0;
             return mod.summonInterval(this, this.craftStone);
         }
 
-        // 唤灵 1 级：释放召唤技能时，自身所有灵蕴伤害提高，持续数秒。
+        // 唤灵 1 级：释放召唤技能时，自身所有灵蕴伤害提高 15%，持续 15 秒。
         triggerSummonLingyunBuff(sourceId) {
             this.dispatchCraftStone(EVENTS.CRAFT_SUMMON, { sourceId: sourceId || "summon" });
         }
@@ -1188,32 +1207,33 @@
         }
 
         summonVerdantGiant(stone, insightMultiplier = 1) {
-            const interval = Math.max(0.5, (stone.params.attackInterval || 2.5));
-            const hasEarthRift = this.machineStoneMap.has("earth-rift");
-            let attackCount = hasEarthRift
-                ? Math.max(0, (stone.params.attacks || 6) - 1)
-                : (stone.params.attacks || 6);
-            const attackStartIndex = hasEarthRift ? 2 : 1;
-            const giantDuration = (stone.params.duration || 20) * this.getWoodSummonDurationMultiplier();
-            attackCount = Math.ceil(attackCount * this.getWoodSummonDurationMultiplier());
+            const params = stone.params;
+            const interval = Math.max(0.5, (params.attackInterval || 2.5));
+            const spiritCount = Math.max(1, params.spiritCount || 1);
+            const giantDuration = (params.duration || 10) * this.getWoodSummonDurationMultiplier();
+            const attackCount = Math.max(0, Math.floor(giantDuration / interval + 1e-9));
             this.woodSummonExpiresAt.giant = Math.max(this.woodSummonExpiresAt.giant, this.time + giantDuration);
             this.notifyWoodGiantSummoned({ stoneId: stone.id });
             this.scheduleEvent(this.time + interval, () => {
-                this.addDamage((stone.params.damage || 0) * this.getVerdantGiantSkillMultiplier() * this.targetCount * insightMultiplier, stone.id, "craft_stone");
+                this.addDamage((params.damage || 0) * this.getVerdantGiantSkillMultiplier() * this.targetCount * insightMultiplier, stone.id, "craft_stone");
             });
-            for (let i = 0; i < attackCount; i += 1) {
-                const delay = interval * (attackStartIndex + i + 1);
-                this.scheduleEvent(this.time + delay, () => {
-                    this.addDamage((stone.params.attackDamage || 0) * this.getVerdantGiantSkillMultiplier() * this.targetCount * insightMultiplier, stone.id, "craft_stone_attack");
-                    this.addMeter(stone.element, stone.params.attackMeter || 0, stone.id);
-                });
+            // 多只木引青灵同时存在，各自独立攻击。
+            for (let spirit = 0; spirit < spiritCount; spirit += 1) {
+                for (let i = 0; i < attackCount; i += 1) {
+                    const delay = interval * (i + 1) + spirit * 0.1;
+                    this.scheduleEvent(this.time + delay, () => {
+                        this.addDamage((params.attackDamage || 0) * this.getVerdantGiantSkillMultiplier() * this.targetCount * insightMultiplier, stone.id, "craft_stone_attack");
+                        this.addMeter(stone.element, params.attackMeter || 0, stone.id);
+                    });
+                }
             }
         }
 
         triggerEarthRift(stone) {
             const params = stone.params;
             this.addDamage((params.damage || 0) * this.getVerdantGiantSkillMultiplier() * this.targetCount, stone.id, "machine_earth_rift");
-            this.addMeter(stone.element, params.meter || 0, stone.id);
+            // 5/5：裂地崩对命中的队友和敌方累加灵蕴值。
+            if (stone.rank >= 5) this.addMeter(stone.element, params.meterAtRank5 || 0, stone.id);
             // 唤灵 1 级：召唤苍木树人时触发灵蕴增伤。
             this.triggerSummonLingyunBuff(stone.id);
             if (stone.rank >= 3) {
@@ -1234,17 +1254,17 @@
             const params = stone.params;
             const bolts = (params.bolts || 3) + (stone.rank >= 5 ? (params.boltsAtRank5 || 0) : 0);
             const duration = params.duration || 4;
-            // 神雷激化触发后数秒内额外召唤雷电打击目标。
+            // 九霄雷动 1/5：神雷激化触发后 2 秒内额外召唤 2 道雷电打击目标。
             for (let i = 0; i < bolts; i += 1) {
                 const delay = bolts <= 1 ? 0 : (duration * i / (bolts - 1));
                 this.scheduleEvent(this.time + delay, () => {
                     this.addDamage((params.damage || 0) * this.targetCount, stone.id, "machine_nine_sky_thunder");
                 });
             }
-            // 3/5：累加神雷值并获得数秒灵蕴催化。
+            // 3/5：累加 400 灵蕴值并获得 15 秒灵蕴催化（15 秒内灵蕴累积效率 +10%）。
             if (stone.rank >= 3) {
-                this.addMeter("thunder", 100 * bolts * this.getThunderMeterEfficiency(), { sourceId: stone.id });
-                this.addMeterEfficiencyBuff(params.catalystBonus || 0, params.catalystDuration || 5, stone.id);
+                this.addMeter("thunder", params.meterAtRank3 || 0, stone.id);
+                this.addMeterEfficiencyBuff(params.catalystBonus || 0, params.catalystDuration || 15, stone.id);
             }
         }
 
@@ -1258,10 +1278,10 @@
             state.active = false;
             if (stone.rank < 5) return;
             const params = stone.params;
-            // 震击爆炸是聚簇周围的范围伤害，由命中的所有敌人分摊，只结算聚簇目标；+500 神雷值也只喂给聚簇目标池。
+            // 震击爆炸是聚簇周围的范围伤害，由命中的所有敌人分摊，只结算聚簇目标；灵蕴值也只喂给聚簇目标池。
             this.addDamage((params.burstDamage || 0), stone.id, "machine_thunder_shock_burst");
             for (let i = 0; i < this.clusterCount; i++) {
-                this.addMeter("thunder", 500 * this.getThunderMeterEfficiency(), { sourceId: stone.id, targetIndex: i });
+                this.addMeter("thunder", params.burstMeterAtRank5 || 0, { sourceId: stone.id, targetIndex: i });
             }
             this.addLog("event", stone.id, reason === "refresh"
                 ? "神雷激化再次触发：旧雷霆震击提前结束并立即爆炸"
@@ -1303,15 +1323,20 @@
             });
         }
 
-        // 寒冰风暴：在目标位置生成冰卷风，持续数秒每秒对周围造成伤害并累加灵蕴值。
+        // 寒冰风暴：在目标位置生成冰卷风，6 秒内（3/5 起 10 秒）每秒对周围造成伤害；5/5 每次伤害累加 300 灵蕴值。
         triggerFrostCrystalSpike(stone) {
             const params = stone.params;
-            const duration = (params.duration || 5)
-                + (stone.rank >= 3 ? (params.durationBonus || 0) : 0);
+            const craftMod = this.getCraftModule();
+            // 玄冰·霜雪 3 级：任意寒冰风暴触发时提高自身灵蕴伤害。
+            if (craftMod && typeof craftMod.onIceStorm === "function") craftMod.onIceStorm(this, this.craftStone);
+            const duration = stone.rank >= 3
+                ? (params.durationAtRank3 || params.duration || 6)
+                : (params.duration || 6);
             for (let t = 1; t <= duration; t += 1) {
                 this.scheduleEvent(this.time + t, () => {
                     this.addDamage((params.damage || 0) * this.targetCount, stone.id, "machine_frost_crystal_spike");
-                    this.addMeter(stone.element, params.meter || 0, stone.id);
+                    // 5/5：每次造成伤害时累加灵蕴值。
+                    if (stone.rank >= 5) this.addMeter(stone.element, params.meterAtRank5 || 0, stone.id);
                     // 5/5：每跳有概率产生一次小范围碎裂伤害。
                     if (stone.rank >= 5 && this.random() < (params.shatterChanceAtRank5 || 0)) {
                         this.addDamage((params.shatterDamage || 0) * this.targetCount, stone.id, "machine_frost_crystal_shatter");
@@ -1325,19 +1350,21 @@
             if (!stone || !stone.pendingCharges) return false;
             stone.pendingCharges -= 1;
             this.addDamage((stone.params.damage || 0) * this.targetCount, stone.id, "machine_cold_tide");
-            this.addMeter(stone.element, stone.params.meter || 0, stone.id);
+            // 3/5 起累加 1000 灵蕴值，5/5 提升至 2000；1-2 星不累加。
+            const meter = stone.rank >= 5
+                ? (stone.params.meterAtRank5 || 0)
+                : (stone.rank >= 3 ? (stone.params.meter || 0) : 0);
+            this.addMeter(stone.element, meter, stone.id);
             return true;
-        }
-
-        consumeFrostCrystalSpikeCharge() {
-            // S5：冰箭计数机制已移除。
         }
 
         triggerScarletRing(stone) {
             const params = stone.params;
             const hits = stone.rank >= 3 ? 1 + (params.extraTicksAtRank3 || 1) : 1;
             for (let i = 0; i < hits; i += 1) {
-                this.addDamage((params.damage || 0), stone.id, "machine_fire_tick");
+                // 3/5：额外触发的那一次造成 2 倍伤害。
+                const multiplier = i === 0 ? 1 : (params.extraTickMultiplier || 1);
+                this.addDamage((params.damage || 0) * multiplier, stone.id, "machine_fire_tick");
                 // 保留一次随机数消耗，维持与旧版一致的随机序列（丹青卡燃烧分支已移除）。
                 this.random();
             }
@@ -1390,6 +1417,26 @@
             this.woodAmplifyState.damageHostId = config.sourceId;
         }
 
+        // 神雷激化的 30 秒持续伤害。可刷新：重复触发时把到期时间延后，不叠加 tick 队列。
+        scheduleThunderAmplifyTicks() {
+            const config = AMPLIFY_DAMAGE.thunder;
+            const bonus = 1 + (this.effects.thunder.amplifyDamageBonus || 0);
+            const activeUntilAt = this.time + config.duration;
+            if (!this.thunderAmplifyState) {
+                this.thunderAmplifyState = {
+                    interval: config.tickInterval,
+                    activeUntilAt,
+                    nextTickAt: this.time + config.tickInterval,
+                    damagePerTick: config.tickDamage * bonus,
+                    damageHostId: config.sourceId
+                };
+                return;
+            }
+            this.thunderAmplifyState.activeUntilAt = Math.max(this.thunderAmplifyState.activeUntilAt, activeUntilAt);
+            this.thunderAmplifyState.damagePerTick = config.tickDamage * bonus;
+            this.thunderAmplifyState.damageHostId = config.sourceId;
+        }
+
         dispatchMachineStones(eventType, event = {}) {
             const order = MACHINE_EVENT_ORDER[eventType];
             if (!order) return;
@@ -1412,7 +1459,7 @@
             });
         }
 
-        // 烈火燎原：灼灼天炎结束生成烈焰之地，每秒伤害（3/5 已通过常驻加成提高本体伤害）。
+        // 烈火燎原：灼灼天炎结束生成烈火燎原，每秒伤害（3/5 已通过常驻加成提高本体伤害）。
         triggerBlazingLand(stone) {
             const params = stone.params;
             const duration = params.duration || 8;
@@ -1429,6 +1476,8 @@
             const params = stone.params;
             const bonus = 1 + this.effects.wood.amplifyDamageBonus;
             this.addDamage((params.damage || 0) * this.targetCount * bonus, stone.id, "machine_rotten_gale");
+            // 3/5：腐木瘴风累加灵蕴值。
+            if (stone.rank >= 3) this.addMeter(stone.element, params.meterAtRank3 || 0, stone.id);
             // 苍木·绽放 3 级：触发腐木瘴风时额外造成苍木伤害并减少青芜浮生冷却。
             const craftMod = this.getCraftModule();
             if (craftMod && typeof craftMod.onRottenGale === "function") {
@@ -1440,10 +1489,9 @@
         triggerFrostRain(stone) {
             const params = stone.params;
             this.addDamage((params.damage || 0), stone.id, "machine_frost_rain");
-            this.addMeter(stone.element, params.meter || 0, stone.id);
-            // 5/5：触发时获得数秒灵蕴催化。
-            if (stone.rank >= 5) {
-                this.addMeterEfficiencyBuff(params.catalystBonus || 0, params.catalystDuration || 6, stone.id);
+            // 3/5：触发时获得 15 秒灵蕴催化。
+            if (stone.rank >= 3) {
+                this.addMeterEfficiencyBuff(params.catalystBonus || 0, params.catalystDuration || 15, stone.id);
             }
         }
 
@@ -1453,8 +1501,8 @@
             const firstDelay = params.firstDelay || 0.5;
             this.scheduleEvent(this.time + firstDelay, () => {
                 this.addDamage((params.damage || 0), stone.id, "machine_ice_amplify");
-                // 3/5：数秒后再次释放一次。
-                if (stone.rank >= 3) {
+                // 5/5：3 秒延迟后再次释放一次。
+                if (stone.rank >= 5) {
                     this.scheduleEvent(this.time + (params.secondWaveDelay || 2), () => {
                         this.addDamage((params.damage || 0), stone.id, "machine_ice_amplify_second");
                     });
@@ -1500,11 +1548,11 @@
                     this.addDamage((params.damage || 0) * this.targetCount, stone.id, "machine_thunder_spear");
                 });
             }
-            // 3/5：额外发射数次并累加灵蕴值。
-            if (stone.rank >= 3) this.addMeter(stone.element, (params.meterAtRank3 || 0) * spears, stone.id);
+            // 3/5：额外发射数次并累加灵蕴值（每次施放只累加一次）。
+            if (stone.rank >= 3) this.addMeter(stone.element, params.meterAtRank3 || 0, stone.id);
         }
 
-        // 雷暴云涌：在目标头顶生成雷暴云，数秒内每秒电击造成伤害（治疗跳过）。
+        // 雷暴云涌：在目标头顶生成雷暴云，10 秒内每秒电击造成伤害（治疗跳过）。
         triggerThunderGuardCloud(stone) {
             const params = stone.params;
             const duration = params.duration || 6;
@@ -1512,35 +1560,36 @@
             for (let t = interval; t <= duration + 1e-9; t += interval) {
                 this.scheduleEvent(this.time + t, () => {
                     this.addDamage((params.damage || 0) * this.targetCount, stone.id, "machine_thunder_guard_cloud");
-                    // 3/5：电击频率提高并累加灵蕴值。
-                    if (stone.rank >= 3) this.addMeter(stone.element, params.meterPerTickAtRank3 || 0, stone.id);
+                    // 5/5：每次电击累计灵蕴值（每跳 200）。
+                    if (stone.rank >= 5) this.addMeter(stone.element, params.meterPerTickAtRank5 || 0, stone.id);
                 });
             }
         }
 
-        // 神木骰：周期脉冲对周围造成伤害并累加灵蕴值，释放后获得灵蕴催化。
+        // 神木骰：每 15 秒触发脉冲造成伤害；3/5 起累加 800 灵蕴值；5/5 消耗神木骰效果时伤害与灵蕴值 ×3（+200%），并获得灵蕴催化。
         triggerWoodDicePulse(stone) {
             const params = stone.params;
             let damage = params.damage || 0;
-            // 5/5：脉冲消耗 1 层六六大顺使伤害提高。
-            if (stone.rank >= 5 && this.effects.wood.luckStacks > 0) {
-                this.effects.wood.luckStacks -= 1;
-                damage *= 1 + (params.damageBonus || 0);
+            let meter = stone.rank >= 3 ? (params.meterAtRank3 || 0) : 0;
+            // 5/5：脉冲消耗 1 层神木骰，使伤害与累积灵蕴值 ×3（+200%），并获得灵蕴催化。
+            if (stone.rank >= 5 && (stone.pulseStacks || 0) > 0) {
+                stone.pulseStacks -= 1;
+                const bonus = 1 + (params.damageBonus || 0);
+                damage *= bonus;
+                meter *= bonus;
+                this.addMeterEfficiencyBuff(params.catalystBonus || 0.1, params.catalystDuration || 15, stone.id);
             }
             this.addDamage(damage * this.targetCount, stone.id, "machine_wood_dice_pulse");
-            this.addMeter(stone.element, params.meter || 0, stone.id);
-            this.addMeterEfficiencyBuff(params.catalystBonus || 0.10, params.catalystDuration || 4, stone.id);
-            // 5/5：累积触发多次脉冲后根据点数获得 3 或 6 层六六大顺。
+            this.addMeter(stone.element, meter, stone.id);
+            // 5/5：累积触发多次脉冲后获得 1 层神木骰效果。
             if (stone.rank >= 5) {
                 stone.counter = (stone.counter || 0) + 1;
                 if (stone.counter >= (params.diceThreshold || 3)) {
                     stone.counter = 0;
-                    const rolled = this.random() < 0.5 ? (params.luckMin || 3) : (params.luckMax || 6);
-                    this.effects.wood.luckStacks += rolled;
-                    this.addLog("buff", stone.id, `六六大顺摇出 ${rolled} 层`, {
+                    stone.pulseStacks = (stone.pulseStacks || 0) + 1;
+                    this.addLog("buff", stone.id, `获得 1 层神木骰（当前 ${stone.pulseStacks} 层）`, {
                         buff: "wood_dice_luck",
-                        rolled,
-                        afterStacks: this.effects.wood.luckStacks
+                        afterStacks: stone.pulseStacks
                     });
                 }
             }
@@ -1595,6 +1644,17 @@
                 if (this.time > this.woodAmplifyState.activeUntilAt + 1e-9
                     && this.woodAmplifyState.nextTickAt > this.woodAmplifyState.activeUntilAt + 1e-9) {
                     this.woodAmplifyState = null;
+                }
+            }
+            if (this.thunderAmplifyState) {
+                while (this.thunderAmplifyState.nextTickAt <= this.time + 1e-9
+                    && this.thunderAmplifyState.nextTickAt <= this.thunderAmplifyState.activeUntilAt + 1e-9) {
+                    this.addDamage(this.thunderAmplifyState.damagePerTick * this.targetCount * this.getAmplifyBaseMultiplier(), this.thunderAmplifyState.damageHostId, "thunder_amplify");
+                    this.thunderAmplifyState.nextTickAt += this.thunderAmplifyState.interval;
+                }
+                if (this.time > this.thunderAmplifyState.activeUntilAt + 1e-9
+                    && this.thunderAmplifyState.nextTickAt > this.thunderAmplifyState.activeUntilAt + 1e-9) {
+                    this.thunderAmplifyState = null;
                 }
             }
             this.flushDelayedEvents();
@@ -1682,6 +1742,10 @@
                 damagePerTarget *= 1 + (thunderGuard.params.chainBonus || 0);
             }
             this.addDamage(damagePerTarget * targetsHit, card.id, efficiency < 1 ? "chain_lightning_frenzy" : "chain_lightning");
+            // 雷佑灵光：连锁每次命中累加灵蕴值。
+            if (card.params.chainMeterPerHit) {
+                this.addMeter(card.element || "thunder", card.params.chainMeterPerHit * targetsHit, card.id);
+            }
             this.dispatchMachineStones(EVENTS.CHAIN_LIGHTNING_HIT, {
                 sourceCardId: card.id,
                 targetsHit,
@@ -1732,14 +1796,18 @@
             }
 
             if (element === "thunder") {
-                this.addDamage(config.damage * this.targetCount * this.getAmplifyBaseMultiplier(), hostId, "thunder_amplify");
+                const damageBonus = 1 + (this.effects.thunder.amplifyDamageBonus || 0);
+                // 立刻伤害对所有目标各结算一次：单目标 1 次，多目标按目标数放大（与 s4 一致）。
+                this.addDamage(config.damage * this.targetCount * this.getAmplifyBaseMultiplier() * damageBonus, hostId, "thunder_amplify");
+                // 30 秒持续伤害（每秒 7274，可刷新）。
+                this.scheduleThunderAmplifyTicks();
                 return;
             }
         }
 
         // 以下 notifyXxx 方法都是语义化事件入口，便于阅读调用链。
         notifyIceAmplifyFreeze(event = {}) {
-            // 凛霜寒涌 5/5：冻结效果对命中的敌人累加 3000 玄冰值。
+            // 凛霜寒涌 3/5：冻结效果对命中的敌人累加 3000 灵蕴值。
             const freezeMeter = this.effects.ice.freezeMeterBonus;
             if (freezeMeter > 0) {
                 const opts = {};
