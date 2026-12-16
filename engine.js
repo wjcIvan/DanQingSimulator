@@ -429,6 +429,8 @@
             this.fireAmplifyState = null;
             this.woodAmplifyState = null;
             this.thunderAmplifyState = null;
+            // 碧藤缚灵 5/5 的持续伤害是可刷新的单一状态：重复命中只延长到期时间。
+            this.paperForestDotState = null;
             // 雷霆震击是可刷新的单一状态；generation 用于让刷新前已排入队列的 tick/结束事件失效。
             this.thunderShockState = null;
             this.thunderShockGeneration = 0;
@@ -1083,15 +1085,31 @@
             this.addLingyunDamageBuff(p.vineBuffBonus || 0, p.vineBuffDuration || 6, "paper-forest-vine");
         }
 
+        // 5/5：命中目标 15 秒内每秒受到 32256 苍木伤害并累加 400 灵蕴值。
+        // 4 波藤蔓命中同一目标只刷新持续时间，不叠加成多份 DOT。
         applyPaperForestDot(stone) {
             const p = stone.params;
             const duration = p.dotDuration || 5;
-            for (let t = 1; t <= duration; t += 1) {
-                this.scheduleEvent(this.time + t, () => {
-                    this.addDamage((p.dotDamage || 0) * this.targetCount, stone.id, "machine_paper_forest_dot");
-                    this.addMeter(stone.element, p.dotMeterPerTick || 0, stone.id);
-                });
+            const expiresAt = this.time + duration;
+            const state = this.paperForestDotState;
+            if (state && this.time <= state.expiresAt + 1e-9) {
+                state.expiresAt = Math.max(state.expiresAt, expiresAt);
+                return;
             }
+            const newState = { expiresAt, nextTickAt: this.time + 1 };
+            this.paperForestDotState = newState;
+            const tick = () => {
+                if (this.paperForestDotState !== newState) return;
+                if (newState.nextTickAt > newState.expiresAt + 1e-9) {
+                    this.paperForestDotState = null;
+                    return;
+                }
+                this.addDamage((p.dotDamage || 0) * this.targetCount, stone.id, "machine_paper_forest_dot");
+                this.addMeter(stone.element, p.dotMeterPerTick || 0, stone.id);
+                newState.nextTickAt += 1;
+                this.scheduleEvent(newState.nextTickAt, tick);
+            };
+            this.scheduleEvent(newState.nextTickAt, tick);
         }
 
         triggerColdTideCraftWaves(stone) {

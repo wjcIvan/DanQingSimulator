@@ -307,7 +307,8 @@ describe("木系机巧石", () => {
             engine.simulate();
             assert.equal(count(engine, "machine_paper_forest"), 4, `${rank} 星藤蔓`);
             assert.equal(engine.lingyunDamageBuffs.length, rank >= 3 ? 2 : 0, `${rank} 星灵蕴增伤层数`);
-            assert.equal(count(engine, "machine_paper_forest_dot"), rank >= 5 ? 60 : 0, `${rank} 星持续伤害`);
+            // 4 波藤蔓只刷新同一份 DOT，不叠加：首跳在 0.8s+1s，末波 3.2s 把到期时间刷到 18.2s，共 17 跳。
+            assert.equal(count(engine, "machine_paper_forest_dot"), rank >= 5 ? 17 : 0, `${rank} 星持续伤害`);
         }
     });
 
