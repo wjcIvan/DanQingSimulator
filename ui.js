@@ -872,6 +872,8 @@
 
     async function startSeason2BruteForce() {
         const iterations = parseInt(document.getElementById("bfIter").value, 10) || 20;
+        const craftLevelRaw = parseInt(document.getElementById("bfCraftLevel")?.value, 10);
+        const craftLevel = Number.isFinite(craftLevelRaw) ? Math.max(0, Math.min(3, craftLevelRaw)) : 3;
         const machineCostRaw = parseInt(document.getElementById("bfMachineCost")?.value, 10);
         const inventoryMode = getInventoryMode() === "inventory";
         const machineLimit = Number.isFinite(machineCostRaw)
@@ -899,6 +901,8 @@
         progressBar.style.width = "0%";
 
         let plans;
+        // 左侧已选匠心石视为锁定：推演结果必须携带该匠心石，不再加入“不带匠心石”的候选。
+        const craftLocked = selectedCraftStones.size > 0;
         if (inventoryMode) {
             const hasPicked = selectedCraftStones.size > 0;
             const craftPool = hasPicked
@@ -907,16 +911,16 @@
             plans = [{
                 element: inventoryElement,
                 stones: getInventoryStones(inventoryElement).map(stone => ({ ...stone, maxRank: 5 })),
-                crafts: craftPool.filter(stone => stone.category === "general" || stone.element === inventoryElement)
+                crafts: craftLocked
+                    ? craftPool
+                    : craftPool.filter(stone => stone.category === "general" || stone.element === inventoryElement)
             }];
         } else {
             plans = [buildStonePlan()];
         }
         const toCraftOption = stone => ({
             id: stone.id,
-            level: selectedCraftStones.has(stone.id)
-                ? (selectedCraftStoneLevels.get(stone.id) ?? 3)
-                : 3
+            level: craftLevel
         });
         const combos = [];
         plans.forEach(plan => {
@@ -931,10 +935,14 @@
                 LINGYUN_SKILL_DEFS.forEach(skill => {
                     // 通用模式：每个灵蕴只搭配本系元素匠心 + 通用匠心，压缩组合规模。
                     // 库存模式的匠心池已按库存元素收敛，保持全灵蕴组合。
-                    const crafts = inventoryMode
+                    // 左侧锁定匠心石时不再按灵蕴元素过滤，也不提供“不带匠心石”的候选。
+                    const crafts = inventoryMode || craftLocked
                         ? plan.crafts
                         : plan.crafts.filter(stone => stone.category === "general" || stone.element === skill.element);
-                    [null, ...crafts.map(toCraftOption)].forEach(craftStone => {
+                    // 匠心石等级 0 表示不参与推演，只保留不带匠心石的候选。
+                    const craftOptions = craftLevel === 0 ? [] : crafts.map(toCraftOption);
+                    const options = craftLocked && craftLevel > 0 ? craftOptions : [null, ...craftOptions];
+                    options.forEach(craftStone => {
                         combos.push({
                             id: `${combos.length}`,
                             machineStones: stoneCombo.machineStones,
@@ -1561,6 +1569,8 @@
         const targetCount = bfLastParams.targetCount;
 
         // 匠心石组合与库存无关，只生成一次。
+        const craftLevelRaw = parseInt(document.getElementById("bfCraftLevel")?.value, 10);
+        const craftLevel = Number.isFinite(craftLevelRaw) ? Math.max(0, Math.min(3, craftLevelRaw)) : 3;
         const hasPicked = selectedCraftStones.size > 0;
         const craftPool = hasPicked
             ? CRAFT_STONE_DEFS.filter(stone => selectedCraftStones.has(stone.id))
@@ -1568,14 +1578,16 @@
         const plan = {
             element,
             stones: inventoryStones.map(stone => ({ ...stone, maxRank: 5 })),
-            crafts: craftPool.filter(stone => stone.category === "general" || stone.element === element)
+            crafts: hasPicked
+                ? craftPool
+                : craftPool.filter(stone => stone.category === "general" || stone.element === element)
         };
-        const craftOptions = [null, ...plan.crafts.map(stone => ({
+        const mappedCraftOptions = craftLevel === 0 ? [] : plan.crafts.map(stone => ({
             id: stone.id,
-            level: selectedCraftStones.has(stone.id)
-                ? (selectedCraftStoneLevels.get(stone.id) ?? 3)
-                : 3
-        }))];
+            level: craftLevel
+        }));
+        // 锁定匠心石时强制携带，不再生成“不带匠心石”的候选；等级 0 表示匠心石不参与。
+        const craftOptions = hasPicked && craftLevel > 0 ? mappedCraftOptions : [null, ...mappedCraftOptions];
         const lingyunOptions = LINGYUN_SKILL_DEFS.map(skill => skill.id);
 
         bfStopped = false;
