@@ -9,6 +9,7 @@
         baseEffectText: "进入战斗时及之后的每40秒，召唤一只冰霜灵蕴，向选中目标发射霜寒破裂，造成127420玄冰伤害；",
         upgradeText: "2/5：霜寒破裂的基础伤害提高37.5%；\n\n3/5：霜寒破裂的基础伤害提高37.5%，凝冰霜华命中时，减少霜寒破裂的生效间隔5秒；\n\n4/5：霜寒破裂的基础伤害提高37.5%；\n\n5/5：霜寒破裂的基础伤害提高37.5%，凝冰霜华现在会无视冷却召唤一只冰霜灵蕴。",
         mechanics: ["on_ice_elemental"],
+        triggersOnBattleStart: true,
         params: { damage: { base: 127420, perStar: 47782.5 }, interval: 40, rank3IntervalReduction: 5 },
         interval(engine, stone) {
             const p = stone.params;

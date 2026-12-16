@@ -522,6 +522,11 @@
                 stone.activated = false;
                 const mod = getMachineStoneModule(stone.id);
                 if (mod && typeof mod.init === "function") mod.init(this, stone);
+                // 只有文字明确写「进入战斗时」的周期机巧石开局立即触发；
+                // 「战斗中每经过 X 秒」的周期效果首次触发在 X 秒后。
+                if (mod && typeof mod.interval === "function" && !mod.triggersOnBattleStart) {
+                    stone.nextAt = this.getMachineStoneEffectiveInterval(stone, mod);
+                }
             });
             if (this.craftStone) {
                 this.warnings.push(...(this.craftStone.notes || []));
@@ -640,22 +645,22 @@
 
         // 全局灵蕴增伤乘区。所有 addDamage 都会乘上它，因此「所有丹青伤害提高 X%」
         // 这类效果都应挂在这里，而不是给某一发伤害单独补一笔。
-        // 所有「灵蕴伤害提高 X%」统一按加法合并进同一个乘区：同源多次触发只累加数值，不连乘。
+        // 所有「灵蕴伤害提高 X%」统一按乘法合并进同一个乘区：每个生效中的 buff 各自乘 (1 + bonus)。
         getLinyinMultiplier() {
-            let bonusSum = 0;
+            let multiplier = 1;
             const blazingLand = this.machineStoneMap ? this.machineStoneMap.get("blazing-land") : null;
             if (blazingLand && blazingLand.linyinExpiresAt && this.time <= blazingLand.linyinExpiresAt) {
-                bonusSum += blazingLand.params.linyinBonus || 0;
+                multiplier *= 1 + (blazingLand.params.linyinBonus || 0);
             }
             // ===== S5 匠心石「灵蕴伤害提高」统一 buff 区（唤灵/霜雪/雷诀等）=====
             if (this.lingyunDamageBuffs && this.lingyunDamageBuffs.length) {
                 this.lingyunDamageBuffs.forEach(buff => {
                     if (buff && this.time <= buff.expiresAt + 1e-9) {
-                        bonusSum += buff.bonus || 0;
+                        multiplier *= 1 + (buff.bonus || 0);
                     }
                 });
             }
-            return 1 + bonusSum;
+            return multiplier;
         }
 
         getDamageElement(sourceId) {
@@ -878,18 +883,23 @@
             return (craft.params && craft.params.intervalReductionPercentAtLevel3) || 0;
         }
 
+        // 周期机巧石的实际生效间隔（雷诀 3 级只缩短神雷系机巧石）。
+        getMachineStoneEffectiveInterval(stone, mod) {
+            const interval = mod.interval(this, stone);
+            if (!interval) return 0;
+            return stone.element === "thunder"
+                ? Math.max(0.5, interval * (1 - this.getThunderEffectIntervalReduction()))
+                : interval;
+        }
+
         tickMachineStones() {
             this.machineStones.forEach(stone => {
                 const mod = getMachineStoneModule(stone.id);
                 if (!mod || typeof mod.interval !== "function") return;
-                const interval = mod.interval(this, stone);
-                if (!interval) return;
                 if (this.time < stone.nextAt) return;
+                const effectiveInterval = this.getMachineStoneEffectiveInterval(stone, mod);
+                if (!effectiveInterval) return;
                 if (typeof mod.tick === "function") mod.tick(this, stone);
-                // 雷诀 3 级只缩短神雷系机巧石的生效间隔。
-                const effectiveInterval = stone.element === "thunder"
-                    ? Math.max(0.5, interval * (1 - this.getThunderEffectIntervalReduction()))
-                    : interval;
                 stone.nextAt = this.time + effectiveInterval;
             });
         }
@@ -1016,10 +1026,10 @@
 
         triggerFireMeteor(stone, mechanic) {
             const params = stone.params;
+            // 唤灵 1 级：召唤天火灵蕴时触发灵蕴增伤（先上 buff 再出伤，本次自爆也吃到增伤）。
+            this.triggerSummonLingyunBuff(stone.id);
             // 天火灵蕴冲锋自爆：范围伤害。
             this.addDamage((params.damage || 0) * this.getSummonBaseMultiplier() * this.targetCount, stone.id, mechanic);
-            // 唤灵 1 级：召唤天火灵蕴时触发灵蕴增伤。
-            this.triggerSummonLingyunBuff(stone.id);
             const meter = stone.rank >= 5 ? (params.meterAtRank5 || params.meter || 0) : (params.meter || 0);
             this.addMeter("fire", meter, stone.id);
             // 5/5：命中时获得灵蕴洞察，强化下一次灵蕴技。
@@ -1060,15 +1070,21 @@
             if (stone.rank >= 3) this.addMeter(stone.element, p.meterAtRank3 || 0, stone.id);
         }
 
-        // 碧藤缚灵：青芜浮生释放时藤蔓自内向外扩散，多段命中。
+        // 碧藤缚灵：青芜浮生释放时藤蔓自内向外一环一环扩散。
+        // 每个目标只会被其中一环命中一次，不会吃满 4 波伤害。
         triggerPaperForest(stone) {
             const p = stone.params;
             const waves = p.vineWaves || 5;
             const waveInterval = p.waveInterval || 0.2;
+            // 无位置信息时把目标均分到各环（余数补给前几环），总命中数恒等于目标数。
+            const baseHits = Math.floor(this.targetCount / waves);
+            const extraHits = this.targetCount % waves;
             for (let i = 0; i < waves; i += 1) {
+                const hits = baseHits + (i < extraHits ? 1 : 0);
                 this.scheduleEvent(this.time + i * waveInterval, () => {
-                    this.addDamage((p.damage || 0) * this.targetCount, stone.id, "machine_paper_forest");
-                    // 3/5：命中使自身在 45 秒内灵蕴伤害提高 10%，最多叠 2 层。
+                    if (hits <= 0) return;
+                    this.addDamage((p.damage || 0) * hits, stone.id, "machine_paper_forest");
+                    // 3/5：命中使自身在 45 秒内灵蕴伤害提高 10%；实际只保留 1 层（由 vineBuffMaxStacks 控制）。
                     if (stone.rank >= 3) this.addPaperForestVineBuff(stone);
                     // 5/5：命中目标 15 秒内每秒受到 32256 苍木伤害并累加 400 灵蕴值（按每跳累计）。
                     if (stone.rank >= 5) this.applyPaperForestDot(stone);
@@ -1086,7 +1102,7 @@
         }
 
         // 5/5：命中目标 15 秒内每秒受到 32256 苍木伤害并累加 400 灵蕴值。
-        // 4 波藤蔓命中同一目标只刷新持续时间，不叠加成多份 DOT。
+        // 多环命中只刷新持续时间，不叠加成多份 DOT。
         applyPaperForestDot(stone) {
             const p = stone.params;
             const duration = p.dotDuration || 5;
@@ -1249,11 +1265,11 @@
 
         triggerEarthRift(stone) {
             const params = stone.params;
+            // 唤灵 1 级：召唤苍木树人时触发灵蕴增伤（先上 buff 再出伤，本次裂地崩也吃到增伤）。
+            this.triggerSummonLingyunBuff(stone.id);
             this.addDamage((params.damage || 0) * this.getVerdantGiantSkillMultiplier() * this.targetCount, stone.id, "machine_earth_rift");
             // 5/5：裂地崩对命中的队友和敌方累加灵蕴值。
             if (stone.rank >= 5) this.addMeter(stone.element, params.meterAtRank5 || 0, stone.id);
-            // 唤灵 1 级：召唤苍木树人时触发灵蕴增伤。
-            this.triggerSummonLingyunBuff(stone.id);
             if (stone.rank >= 3) {
                 const duration = (params.echoDuration || 30);
                 this.addLog("buff", stone.id, `目标附加裂地崩·回响，持续 ${duration}s`, {
@@ -1543,9 +1559,9 @@
         // 霜寒破裂：周期召唤冰霜灵蕴向目标发射霜寒破裂。
         triggerFrostShatter(stone) {
             const params = stone.params;
-            this.addDamage((params.damage || 0) * this.getSummonBaseMultiplier() * this.targetCount, stone.id, "machine_frost_shatter");
-            // 唤灵 1 级：召唤冰霜灵蕴时触发灵蕴增伤。
+            // 唤灵 1 级：召唤冰霜灵蕴时触发灵蕴增伤（先上 buff 再出伤，本次霜寒破裂也吃到增伤）。
             this.triggerSummonLingyunBuff(stone.id);
+            this.addDamage((params.damage || 0) * this.getSummonBaseMultiplier() * this.targetCount, stone.id, "machine_frost_shatter");
         }
 
         // 霜寒破裂 3/5：凝冰霜华命中时缩短生效间隔。

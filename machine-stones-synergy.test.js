@@ -334,14 +334,35 @@ describe("苍木关联：苍木激化 ↔ 腐木瘴风 / 木引青灵", () => {
 
 // ===== 青芜浮生 ↔ 碧藤缚灵 / 腐木瘴风 =====
 describe("苍木关联：青芜浮生 ↔ 碧藤缚灵 / 腐木瘴风", () => {
-    test("碧藤缚灵：青芜浮生施法结束触发 4 段藤蔓伤害", () => {
+    test("碧藤缚灵：青芜浮生施法结束触发藤蔓，单目标只命中 1 环", () => {
         const engine = createEngine({
             machineStones: [{ id: "paper-forest", rank: 1 }],
             lingyunSkill: "verdant-life",
             duration: 5
         });
         engine.simulate();
+        assert.equal(count(engine, "machine_paper_forest"), 1);
+    });
+
+    test("碧藤缚灵：4 目标时 4 环依次命中，每目标只吃 1 次伤害", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "paper-forest", rank: 1 }],
+            lingyunSkill: "verdant-life",
+            duration: 5,
+            targetCount: 4
+        });
+        engine.simulate();
         assert.equal(count(engine, "machine_paper_forest"), 4);
+        assert.ok(Math.abs(damage(engine, "machine_paper_forest") - 107213 * 4) < 1e-6);
+
+        const buffEngine = createEngine({
+            machineStones: [{ id: "paper-forest", rank: 3 }],
+            lingyunSkill: "verdant-life",
+            duration: 5,
+            targetCount: 4
+        });
+        buffEngine.simulate();
+        assert.equal(buffEngine.lingyunDamageBuffs.length, 1, "多环命中仍只保留 1 层灵蕴增伤");
     });
 
     test("腐木瘴风 5/5：青芜浮生施法结束额外释放腐木瘴风", () => {
@@ -626,8 +647,8 @@ describe("匠心石关联：神雷·雷诀 ↔ 雷系机巧石", () => {
         });
         buffed.simulate();
 
-        assert.equal(count(base, "machine_thunder_spear"), 6, "22 秒内触发 2 轮共 6 道");
-        assert.equal(count(buffed, "machine_thunder_spear"), 9, "间隔缩短 30% 后触发 3 轮共 9 道");
+        assert.equal(count(base, "machine_thunder_spear"), 3, "22 秒内触发 1 轮共 3 道");
+        assert.equal(count(buffed, "machine_thunder_spear"), 6, "间隔缩短 30% 后触发 2 轮共 6 道");
     });
 });
 
@@ -642,6 +663,18 @@ describe("匠心石关联：灵蕴唤灵 ↔ 召唤类机巧石", () => {
         engine.triggerFireMeteor(stoneOf(engine, "fire-meteor"));
         assert.equal(engine.lingyunDamageBuffs.length, 1);
         assert.ok(engine.getLinyinMultiplier() > 1);
+    });
+
+    test("唤灵 1 级：烈焰突袭先上灵蕴增伤再结算自爆伤害", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "fire-meteor", rank: 1 }],
+            craftStone: { id: "summon", level: 1 },
+            duration: 1
+        });
+        freezeLingyun(engine);
+        engine.simulate();
+        const expected = 62640 * 1.15;
+        assert.ok(Math.abs(damage(engine, "machine_periodic") - expected) < 1e-6);
     });
 
     test("唤灵 2 级：提高召唤技能基础伤害", () => {
@@ -904,11 +937,11 @@ describe("数据查漏补缺：描述中的细节效果", () => {
         assert.equal(rank5.meterEfficiencyBuffs.length, 1);
     });
 
-    test("灵蕴伤害提高按加法合并：同源两次 10% 为 1.2 倍", () => {
+    test("灵蕴伤害提高按乘法合并：同源两次 10% 为 1.21 倍", () => {
         const engine = createEngine({ machineStones: [] });
         engine.addLingyunDamageBuff(0.1, 10, "test-source");
         engine.addLingyunDamageBuff(0.1, 10, "test-source");
-        assert.equal(Number(engine.getLinyinMultiplier().toFixed(6)), 1.2);
+        assert.equal(Number(engine.getLinyinMultiplier().toFixed(6)), 1.21);
     });
 
     test("裂地崩 5/5：累加 2000 灵蕴值", () => {

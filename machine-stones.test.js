@@ -305,10 +305,11 @@ describe("木系机巧石", () => {
             quiesce(engine);
             engine.triggerPaperForest(stoneOf(engine, "paper-forest"));
             engine.simulate();
-            assert.equal(count(engine, "machine_paper_forest"), 4, `${rank} 星藤蔓`);
-            assert.equal(engine.lingyunDamageBuffs.length, rank >= 3 ? 2 : 0, `${rank} 星灵蕴增伤层数`);
-            // 4 波藤蔓只刷新同一份 DOT，不叠加：首跳在 0.8s+1s，末波 3.2s 把到期时间刷到 18.2s，共 17 跳。
-            assert.equal(count(engine, "machine_paper_forest_dot"), rank >= 5 ? 17 : 0, `${rank} 星持续伤害`);
+            // 单目标只被其中一环命中一次，不会吃满 4 波伤害。
+            assert.equal(count(engine, "machine_paper_forest"), 1, `${rank} 星藤蔓命中`);
+            assert.equal(engine.lingyunDamageBuffs.length, rank >= 3 ? 1 : 0, `${rank} 星灵蕴增伤层数`);
+            // 单目标仅第一环命中，15 秒 DOT 共 15 跳。
+            assert.equal(count(engine, "machine_paper_forest_dot"), rank >= 5 ? 15 : 0, `${rank} 星持续伤害`);
         }
     });
 
@@ -368,6 +369,31 @@ describe("木系机巧石", () => {
             freezeLingyun(engine);
             engine.simulate();
             assert.equal(count(engine, "machine_earth_rift"), rank >= 5 ? 3 : 2, `${rank} 星召唤次数`);
+        }
+    });
+
+    test("周期触发时机：五雷珠 20 秒首次触发，开局类机巧石立即触发", () => {
+        const orbEarly = createEngine("five-thunder-orb", 1, { duration: 10 });
+        freezeLingyun(orbEarly);
+        orbEarly.simulate();
+        assert.equal(count(orbEarly, "machine_thunder_orb"), 0, "10 秒内五雷珠不应触发");
+
+        const orbAt20 = createEngine("five-thunder-orb", 1, { duration: 20 });
+        freezeLingyun(orbAt20);
+        orbAt20.simulate();
+        assert.equal(count(orbAt20, "machine_thunder_orb"), 1, "20 秒时首次触发");
+
+        const openingStones = [
+            ["fire-meteor", "machine_periodic"],
+            ["earth-rift", "machine_earth_rift"],
+            ["frost-crystal-spike", "machine_frost_crystal_spike"],
+            ["thunder-guard", "machine_thunder_guard_cloud"]
+        ];
+        for (const [id, mechanic] of openingStones) {
+            const engine = createEngine(id, 1, { duration: 2 });
+            freezeLingyun(engine);
+            engine.simulate();
+            assert.ok(count(engine, mechanic) > 0, `${id} 应开局触发`);
         }
     });
 });
