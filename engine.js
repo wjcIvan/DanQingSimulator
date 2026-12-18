@@ -113,6 +113,11 @@
 
     const TICK_MS = 100;
     const TICK_SECONDS = TICK_MS / 1000;
+    // 首轮预读（参考 S4 口径）：开局按已读条一部分计时，缩短首次施法完成时间。
+    const OPENING_PRECAST_SECONDS_BY_SKILL = Object.freeze({
+        "verdant-life": 2,
+        "thunder-aegis": 1.3
+    });
     
     const EVENTS = {
         CHAIN_LIGHTNING_HIT: "chain_lightning_hit",
@@ -456,7 +461,7 @@
                 || getLingyunSkillModule("blazing-skyfire");
             this.activeLingyunElement = (this.lingyunSkill && this.lingyunSkill.element) || "fire";
             // ===== S5 匠心石运行状态 =====
-            this.lingyunState = { nextCastAt: 0 };
+            this.lingyunState = { nextCastAt: 0, openingPrecastSeconds: 0 };
             this.catalystStacks = 0;              // 灵蕴催化层数（最多 2）
             this.lingyunDamageBuffs = [];         // 灵蕴伤害提高 buff：{ expiresAt, bonus, sourceId }
             // 独立灵蕴催化窗口（不依赖匠心石）：{ expiresAt, bonus, sourceId }
@@ -533,6 +538,7 @@
             }
             // ===== S5 灵蕴技与匠心石初始化 =====
             this.lingyunState.nextCastAt = 0;
+            this.lingyunState.openingPrecastSeconds = this.getOpeningLingyunPrecastSeconds(this.lingyunSkill);
             // 匠心石初始化（灵蕴洞察等）
             const craftMod = this.getCraftModule();
             if (craftMod && typeof craftMod.init === "function") craftMod.init(this, this.craftStone);
@@ -857,6 +863,7 @@
 
         // 主模拟循环：推进时间、执行时间事件、更新目标状态并结算队列。
         simulate() {
+            this.runOpeningLingyunPrecast();
             while (this.time < this.duration) {
                 this.time = Number((this.time + TICK_SECONDS).toFixed(4));
                 this.tickLingyunSkill();
@@ -867,6 +874,25 @@
                 this.sampleTimeline();
             }
             return this.finalize();
+        }
+
+        // 开局预读：先推进一拍只执行首轮施法，保证预读的技能在机巧石开局触发之前完成（参考 S4）。
+        runOpeningLingyunPrecast() {
+            if (!this.lingyunSkill) return;
+            if ((this.lingyunState.openingPrecastSeconds || 0) <= 0) return;
+            this.time = Number((this.time + TICK_SECONDS).toFixed(4));
+            this.tickLingyunSkill();
+            this.flushImmediateEvents();
+        }
+
+        flushImmediateEvents() {
+            while (true) {
+                const readyEvents = this.getReadyDelayedEvents();
+                const hasQueue = this.queue.length > 0;
+                if (readyEvents.length === 0 && !hasQueue) break;
+                readyEvents.forEach(event => event.handler());
+                if (this.queue.length > 0) this.flushQueue();
+            }
         }
 
         // ===== S5 匠心石周期被动 =====
@@ -904,6 +930,17 @@
             });
         }
 
+        // 首轮预读时长：以技能自身首次命中/读条时间为上限。
+        getOpeningLingyunPrecastSeconds(skill) {
+            if (!skill) return 0;
+            const requested = Math.max(0, Number(OPENING_PRECAST_SECONDS_BY_SKILL[skill.id]) || 0);
+            if (requested <= 0) return 0;
+            const firstImpactDelay = skill.id === "verdant-life"
+                ? ((skill.params && skill.params.attackInterval) || 2.5)
+                : (skill.castTime || 0);
+            return Math.min(requested, Math.max(0, firstImpactDelay));
+        }
+
         // ===== S5：灵蕴技能施法本体（与匠心石解耦）=====
         // 灵蕴技能负责读条、伤害、冷却与自循环灵蕴值；匠心石只提供被动增益。
         tickLingyunSkill() {
@@ -911,6 +948,8 @@
             if (!skill) return;
             const state = this.lingyunState;
             if (this.time < state.nextCastAt) return;
+            const openingPrecast = Math.max(0, Number(state.openingPrecastSeconds) || 0);
+            state.openingPrecastSeconds = 0;
             const insight = this.consumeInsight();
             // 洞察 2 级：灵蕴技能基础伤害提高（与灵蕴伤害 buff 相乘）
             const craftMod = this.getCraftModule();
@@ -919,11 +958,13 @@
                 : 1;
             const totalMultiplier = insight.multiplier * skillDamageMultiplier;
             const castTime = Math.max(0, skill.castTime || 0);
+            const openingPrecastText = openingPrecast > 0 ? `，首轮预读 ${openingPrecast.toFixed(1)}s` : "";
             this.addLog("craft", skill.id, insight.stacks > 0
-                ? `${skill.name} 开始施法（${castTime}s），消耗 ${insight.stacks} 层洞察，本次伤害提高 ${Math.round(insight.bonus * 100)}%`
-                : `${skill.name} 开始施法（${castTime}s）`, {
+                ? `${skill.name} 开始施法（${castTime}s）${openingPrecastText}，消耗 ${insight.stacks} 层洞察，本次伤害提高 ${Math.round(insight.bonus * 100)}%`
+                : `${skill.name} 开始施法（${castTime}s）${openingPrecastText}`, {
                 skillId: skill.id,
                 castTime,
+                openingPrecastSeconds: openingPrecast,
                 insightStacks: insight.stacks,
                 insightBonus: insight.bonus
             });
@@ -937,10 +978,10 @@
             }
             // ===== 灵蕴共鸣 1 级：灵蕴技命中目标后触发持续伤害 =====
             this.dispatchCraftStone(EVENTS.CRAFT_LINGYUN_CAST, { skillId: skill.id });
-            const castEndAt = this.time + castTime;
+            const castEndAt = this.time + Math.max(0, castTime - openingPrecast);
             const mod = getLingyunSkillModule(skill.id);
             if (mod && typeof mod.cast === "function") {
-                state.nextCastAt = mod.cast(this, skill, { castTime, castEndAt, totalMultiplier });
+                state.nextCastAt = mod.cast(this, skill, { castTime, castEndAt, totalMultiplier, openingPrecast });
                 return;
             }
             // 未单独建模的灵蕴技：读条结束后造成一次伤害，维持固定节奏。
@@ -1083,9 +1124,10 @@
                 const hits = baseHits + (i < extraHits ? 1 : 0);
                 this.scheduleEvent(this.time + i * waveInterval, () => {
                     if (hits <= 0) return;
-                    this.addDamage((p.damage || 0) * hits, stone.id, "machine_paper_forest");
-                    // 3/5：命中使自身在 45 秒内灵蕴伤害提高 10%；实际只保留 1 层（由 vineBuffMaxStacks 控制）。
+                    // 3/5：命中使自身在 45 秒内灵蕴伤害提高 10%；先上 buff 再出伤，本次命中也能吃到增伤。
+                    // 实际只保留 1 层（由 vineBuffMaxStacks 控制）。
                     if (stone.rank >= 3) this.addPaperForestVineBuff(stone);
+                    this.addDamage((p.damage || 0) * hits, stone.id, "machine_paper_forest");
                     // 5/5：命中目标 15 秒内每秒受到 32256 苍木伤害并累加 400 灵蕴值（按每跳累计）。
                     if (stone.rank >= 5) this.applyPaperForestDot(stone);
                 });
@@ -1095,10 +1137,10 @@
         addPaperForestVineBuff(stone) {
             const p = stone.params;
             const active = this.lingyunDamageBuffs.filter(
-                buff => buff.sourceId === "paper-forest-vine" && this.time <= buff.expiresAt + 1e-9
+                buff => buff.sourceId === stone.id && this.time <= buff.expiresAt + 1e-9
             );
             if (active.length >= (p.vineBuffMaxStacks || 5)) return;
-            this.addLingyunDamageBuff(p.vineBuffBonus || 0, p.vineBuffDuration || 6, "paper-forest-vine");
+            this.addLingyunDamageBuff(p.vineBuffBonus || 0, p.vineBuffDuration || 6, stone.id);
         }
 
         // 5/5：命中目标 15 秒内每秒受到 32256 苍木伤害并累加 400 灵蕴值。

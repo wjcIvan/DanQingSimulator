@@ -745,7 +745,7 @@
         });
     }
 
-    // 高级推演不再按系拆分：机巧石全量参与，灵蕴元素由所选技能决定。
+    // 高级推演默认同系：机巧石按灵蕴技能元素匹配；勾选“允许跨系”后机巧石全量参与。
     // 左侧有勾选时只在勾选范围内搜索，全部未选才走全量。
     function buildStonePlan() {
         const hasPicked = selectedMachineStones.size > 0 || selectedCraftStones.size > 0;
@@ -876,6 +876,7 @@
         const craftLevel = Number.isFinite(craftLevelRaw) ? Math.max(0, Math.min(3, craftLevelRaw)) : 3;
         const machineCostRaw = parseInt(document.getElementById("bfMachineCost")?.value, 10);
         const inventoryMode = getInventoryMode() === "inventory";
+        const crossElement = Boolean(document.getElementById("bfCrossElement")?.checked);
         const machineLimit = Number.isFinite(machineCostRaw)
             ? Math.max(0, inventoryMode ? Math.min(9, machineCostRaw) : machineCostRaw)
             : (inventoryMode ? 9 : 18);
@@ -924,24 +925,17 @@
         });
         const combos = [];
         plans.forEach(plan => {
-            const stoneCombos = inventoryMode
-                ? window.StoneInventory.generateInventoryMachineStoneCombos(
-                    plan.stones,
-                    getInventoryPairs(plan.element),
-                    { slotLimit: machineLimit, minSlotLimit: machineLimit, attributeDrop: 3 }
-                )
-                : generateMachineStoneCombos(plan.stones, machineLimit).map(machineStones => ({ machineStones, loadout: null }));
-            stoneCombos.forEach(stoneCombo => {
-                LINGYUN_SKILL_DEFS.forEach(skill => {
-                    // 通用模式：每个灵蕴只搭配本系元素匠心 + 通用匠心，压缩组合规模。
-                    // 库存模式的匠心池已按库存元素收敛，保持全灵蕴组合。
-                    // 左侧锁定匠心石时不再按灵蕴元素过滤，也不提供“不带匠心石”的候选。
-                    const crafts = inventoryMode || craftLocked
-                        ? plan.crafts
-                        : plan.crafts.filter(stone => stone.category === "general" || stone.element === skill.element);
-                    // 匠心石等级 0 表示不参与推演，只保留不带匠心石的候选。
-                    const craftOptions = craftLevel === 0 ? [] : crafts.map(toCraftOption);
-                    const options = craftLocked && craftLevel > 0 ? craftOptions : [null, ...craftOptions];
+            const appendCombos = (stoneCombos, skill) => {
+                // 通用模式：每个灵蕴只搭配本系元素匠心 + 通用匠心，压缩组合规模。
+                // 库存模式的匠心池已按库存元素收敛，保持全灵蕴组合。
+                // 左侧锁定匠心石时不再按灵蕴元素过滤，也不提供“不带匠心石”的候选。
+                const crafts = inventoryMode || craftLocked
+                    ? plan.crafts
+                    : plan.crafts.filter(stone => stone.category === "general" || stone.element === skill.element);
+                // 匠心石等级 0 表示不参与推演，只保留不带匠心石的候选。
+                const craftOptions = craftLevel === 0 ? [] : crafts.map(toCraftOption);
+                const options = craftLocked && craftLevel > 0 ? craftOptions : [null, ...craftOptions];
+                stoneCombos.forEach(stoneCombo => {
                     options.forEach(craftStone => {
                         combos.push({
                             id: `${combos.length}`,
@@ -952,6 +946,30 @@
                         });
                     });
                 });
+            };
+            if (inventoryMode) {
+                const stoneCombos = window.StoneInventory.generateInventoryMachineStoneCombos(
+                    plan.stones,
+                    getInventoryPairs(plan.element),
+                    { slotLimit: machineLimit, minSlotLimit: machineLimit, attributeDrop: 3 }
+                );
+                LINGYUN_SKILL_DEFS.forEach(skill => appendCombos(stoneCombos, skill));
+                return;
+            }
+            if (crossElement) {
+                const stoneCombos = generateMachineStoneCombos(plan.stones, machineLimit)
+                    .map(machineStones => ({ machineStones, loadout: null }));
+                LINGYUN_SKILL_DEFS.forEach(skill => appendCombos(stoneCombos, skill));
+                return;
+            }
+            // 自由配点默认同系：每个灵蕴技能只生成同元素机巧石的组合，避免跨系搭配。
+            LINGYUN_SKILL_DEFS.forEach(skill => {
+                const stones = plan.stones.filter(stone => stone.element === skill.element);
+                if (stones.length === 0) return;
+                const stoneCombos = generateMachineStoneCombos(stones, machineLimit)
+                    .map(machineStones => ({ machineStones, loadout: null }));
+                if (stoneCombos.length === 0) return;
+                appendCombos(stoneCombos, skill);
             });
         });
 
@@ -1331,6 +1349,7 @@
         limitInput.max = inventoryMode ? "9" : "25";
         panel.classList.toggle("hidden", !inventoryMode);
         document.getElementById("bfInventorySummary")?.classList.toggle("hidden", !inventoryMode);
+        document.getElementById("bfCrossElementWrap")?.classList.toggle("hidden", inventoryMode);
         document.getElementById("bfMachineCostLabel").innerText = inventoryMode ? "机巧石槽位" : "机巧石费用";
 
         document.getElementById("bfInventoryLegend").innerHTML = stones.map((stone, index) => (

@@ -363,13 +363,17 @@ describe("苍木关联：青芜浮生 ↔ 碧藤缚灵 / 腐木瘴风", () => {
         });
         buffEngine.simulate();
         assert.equal(buffEngine.lingyunDamageBuffs.length, 1, "多环命中仍只保留 1 层灵蕴增伤");
+        assert.ok(
+            Math.abs(damage(buffEngine, "machine_paper_forest") - 107213 * 1.75 * 4 * 1.1) < 1e-6,
+            "3/5 增伤应先于本次伤害结算，首次命中即吃到 10%"
+        );
     });
 
     test("腐木瘴风 5/5：青芜浮生施法结束额外释放腐木瘴风", () => {
         const rank1 = createEngine({
             machineStones: [{ id: "rotten-gale", rank: 1 }],
             lingyunSkill: "verdant-life",
-            duration: 4
+            duration: 2
         });
         rank1.simulate();
         assert.equal(count(rank1, "machine_rotten_gale"), 0);
@@ -377,7 +381,7 @@ describe("苍木关联：青芜浮生 ↔ 碧藤缚灵 / 腐木瘴风", () => {
         const rank5 = createEngine({
             machineStones: [{ id: "rotten-gale", rank: 5 }],
             lingyunSkill: "verdant-life",
-            duration: 4
+            duration: 2
         });
         rank5.simulate();
         assert.equal(count(rank5, "machine_rotten_gale"), 1);
