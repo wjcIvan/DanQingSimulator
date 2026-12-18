@@ -15,10 +15,12 @@
             // 唤灵 1 级：释放召唤技能时，自身所有灵蕴伤害提高15%，持续15秒。
             if (eventType !== EVENTS.CRAFT_SUMMON) return;
             if (stone.level < 1) return;
+            // 同一块匠心石统一用自身 id 作为来源，多次召唤只刷新持续时间，不叠加层数。
             engine.addLingyunDamageBuff(
                 stone.params.lingyunDamageBonus || 0.15,
                 stone.params.duration || 15,
-                event.sourceId || "summon"
+                stone.id,
+                { refresh: true }
             );
         },
         // 唤灵 2 级：召唤技能的基础伤害提高。

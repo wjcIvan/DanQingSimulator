@@ -715,6 +715,102 @@ describe("匠心石关联：灵蕴唤灵 ↔ 召唤类机巧石", () => {
         assert.equal(engine.lingyunDamageBuffs.length, 1);
     });
 
+    test("唤灵 1 级：重复召唤只刷新持续时间，不叠加灵蕴增伤", () => {
+        const engine = createEngine({
+            machineStones: [
+                { id: "fire-meteor", rank: 1 },
+                { id: "earth-rift", rank: 1 }
+            ],
+            craftStone: { id: "summon", level: 1 }
+        });
+        quiesce(engine);
+        engine.time = 2;
+        engine.triggerFireMeteor(stoneOf(engine, "fire-meteor"));
+        assert.equal(engine.lingyunDamageBuffs.length, 1);
+        assert.equal(engine.lingyunDamageBuffs[0].expiresAt, 17);
+        assert.ok(Math.abs(engine.getLinyinMultiplier() - 1.15) < 1e-9);
+
+        engine.time = 10;
+        engine.triggerEarthRift(stoneOf(engine, "earth-rift"));
+        assert.equal(engine.lingyunDamageBuffs.length, 1, "再次召唤不应新增 buff 层数");
+        assert.equal(engine.lingyunDamageBuffs[0].expiresAt, 25, "再次召唤应刷新持续时间");
+        assert.ok(Math.abs(engine.getLinyinMultiplier() - 1.15) < 1e-9, "增伤不应叠加为 1.15²");
+    });
+
+    test("唤灵 1 级：青芜浮生不算召唤，不触发灵蕴增伤", () => {
+        const engine = createEngine({
+            craftStone: { id: "summon", level: 1 },
+            lingyunSkill: "verdant-life",
+            duration: 5
+        });
+        engine.simulate();
+        assert.equal(engine.lingyunDamageBuffs.length, 0);
+    });
+
+    test("唤灵：青芜浮生不受 2/3 级召唤加成与间隔缩减影响", () => {
+        const base = createEngine({ lingyunSkill: "verdant-life", duration: 4 });
+        base.simulate();
+        const summon = createEngine({
+            craftStone: { id: "summon", level: 3 },
+            lingyunSkill: "verdant-life",
+            duration: 4
+        });
+        summon.simulate();
+        assert.ok(Math.abs(summon.lingyunState.nextCastAt - base.lingyunState.nextCastAt) < 1e-9);
+        assert.ok(Math.abs(damage(summon, "craft_stone") - damage(base, "craft_stone")) < 1e-6);
+        assert.ok(Math.abs(damage(summon, "craft_stone_attack") - damage(base, "craft_stone_attack")) < 1e-6);
+    });
+
+    test("唤灵 1 级：木引青灵机巧石召唤时提高自身灵蕴伤害", () => {
+        const engine = createEngine({
+            machineStones: [{ id: "wood-spirit", rank: 1 }],
+            craftStone: { id: "summon", level: 1 }
+        });
+        quiesce(engine);
+        assert.equal(engine.lingyunDamageBuffs.length, 0);
+        engine.triggerWoodSpirit(stoneOf(engine, "wood-spirit"), 1);
+        assert.equal(engine.lingyunDamageBuffs.length, 1);
+        assert.ok(engine.getLinyinMultiplier() > 1);
+    });
+
+    test("唤灵 2 级：提高木引青灵攻击伤害", () => {
+        // 1 级与 2 级都触发唤灵 1 级的灵蕴增伤，只对比 2 级多出来的 30% 基础伤害。
+        const base = createEngine({
+            machineStones: [{ id: "wood-spirit", rank: 1 }],
+            craftStone: { id: "summon", level: 1 },
+            duration: 5
+        });
+        quiesce(base);
+        base.triggerWoodSpirit(stoneOf(base, "wood-spirit"), 1);
+        base.simulate();
+
+        const buffed = createEngine({
+            machineStones: [{ id: "wood-spirit", rank: 1 }],
+            craftStone: { id: "summon", level: 2 },
+            duration: 5
+        });
+        quiesce(buffed);
+        buffed.triggerWoodSpirit(stoneOf(buffed, "wood-spirit"), 1);
+        buffed.simulate();
+
+        assert.equal(count(buffed, "machine_wood_spirit"), count(base, "machine_wood_spirit"));
+        assert.ok(Math.abs(damage(buffed, "machine_wood_spirit") - damage(base, "machine_wood_spirit") * 1.3) < 1e-6);
+    });
+
+    test("唤灵 3 级：缩短木引青灵的召唤间隔", () => {
+        const base = createEngine({ machineStones: [{ id: "wood-spirit", rank: 1 }] });
+        const buffed = createEngine({
+            machineStones: [{ id: "wood-spirit", rank: 1 }],
+            craftStone: { id: "summon", level: 3 }
+        });
+        quiesce(base);
+        quiesce(buffed);
+        base.triggerAmplify("wood", "self");
+        buffed.triggerAmplify("wood", "self");
+        assert.equal(stoneOf(base, "wood-spirit").nextTriggerAt, 6);
+        assert.ok(Math.abs(stoneOf(buffed, "wood-spirit").nextTriggerAt - 5.4) < 1e-9);
+    });
+
     test("唤灵 2 级：提高裂地崩基础伤害", () => {
         const base = createEngine({ machineStones: [{ id: "earth-rift", rank: 1 }] });
         quiesce(base);

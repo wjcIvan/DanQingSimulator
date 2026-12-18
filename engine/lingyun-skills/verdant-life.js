@@ -15,11 +15,9 @@
                 engine.scheduleEvent(castEndAt, () => {
                     engine.notifyCraftStoneCastEnd({ stoneId: skill.id });
                     engine.summonVerdantGiant(skill, totalMultiplier);
-                    // 唤灵 1 级：释放召唤技能时，自身灵蕴伤害提高
-                    engine.triggerSummonLingyunBuff("summon");
                 });
-                // 青芜浮生在读条完成后才开始计算冷却；唤灵 3 级按比例缩短召唤间隔。
-                return castEndAt + Math.max(0.5, (skill.cooldown || 0) * (1 - engine.getSummonIntervalReduction()));
+                // 青芜浮生不算召唤技能，不触发唤灵，也不受唤灵 3 级间隔缩减影响。
+                return castEndAt + Math.max(0.5, skill.cooldown || 0);
             }
             return engine.lingyunState.nextCastAt + (skill.cooldown || 0);
         }

@@ -995,11 +995,28 @@
         }
 
         // ===== S5 匠心石：灵蕴伤害提高 buff（唤灵/霜雪/雷诀等共用）=====
-        addLingyunDamageBuff(bonus, duration, sourceId) {
+        // refresh 为 true 时同源不叠加，仅刷新持续时间（如唤灵 1 级）。
+        addLingyunDamageBuff(bonus, duration, sourceId, { refresh = false } = {}) {
             if (!(bonus > 0) || !(duration > 0)) return;
             const expiresAt = this.time + duration;
-            this.lingyunDamageBuffs.push({ expiresAt, bonus, sourceId: sourceId || null });
-            this.addLog("buff", sourceId || null, `灵蕴伤害提高 ${Math.round(bonus * 100)}%，持续 ${duration}s`, {
+            const key = sourceId || null;
+            if (refresh) {
+                const existing = this.lingyunDamageBuffs.find(
+                    buff => buff && buff.sourceId === key && this.time <= buff.expiresAt + 1e-9
+                );
+                if (existing) {
+                    existing.expiresAt = Math.max(existing.expiresAt, expiresAt);
+                    existing.bonus = Math.max(existing.bonus || 0, bonus);
+                    this.addLog("buff", key, `灵蕴伤害提高 ${Math.round(existing.bonus * 100)}% 已刷新，持续至 ${Number(existing.expiresAt.toFixed(1))}s`, {
+                        buff: "lingyun_damage_bonus",
+                        bonus: existing.bonus,
+                        expireAt: Number(existing.expiresAt.toFixed(1))
+                    });
+                    return;
+                }
+            }
+            this.lingyunDamageBuffs.push({ expiresAt, bonus, sourceId: key });
+            this.addLog("buff", key, `灵蕴伤害提高 ${Math.round(bonus * 100)}%，持续 ${duration}s`, {
                 buff: "lingyun_damage_bonus",
                 bonus,
                 expireAt: Number(expiresAt.toFixed(1))
@@ -1278,10 +1295,8 @@
             this.dispatchCraftStone(EVENTS.CRAFT_SUMMON, { sourceId: sourceId || "summon" });
         }
 
-        getVerdantGiantSkillMultiplier() {
-            return this.getSummonBaseMultiplier();
-        }
-
+        // 青芜浮生不算召唤技能：本体冲击波和它召唤的木引青灵都不吃唤灵 2 级加成。
+        // 木引青灵机巧石是召唤技能，仍照常触发唤灵 1 级并吃 2/3 级加成。
         summonVerdantGiant(stone, insightMultiplier = 1) {
             const params = stone.params;
             const interval = Math.max(0.5, (params.attackInterval || 2.5));
@@ -1291,14 +1306,14 @@
             this.woodSummonExpiresAt.giant = Math.max(this.woodSummonExpiresAt.giant, this.time + giantDuration);
             this.notifyWoodGiantSummoned({ stoneId: stone.id });
             this.scheduleEvent(this.time + interval, () => {
-                this.addDamage((params.damage || 0) * this.getVerdantGiantSkillMultiplier() * this.targetCount * insightMultiplier, stone.id, "craft_stone");
+                this.addDamage((params.damage || 0) * this.targetCount * insightMultiplier, stone.id, "craft_stone");
             });
             // 多只木引青灵同时存在，各自独立攻击。
             for (let spirit = 0; spirit < spiritCount; spirit += 1) {
                 for (let i = 0; i < attackCount; i += 1) {
                     const delay = interval * (i + 1) + spirit * 0.1;
                     this.scheduleEvent(this.time + delay, () => {
-                        this.addDamage((params.attackDamage || 0) * this.getVerdantGiantSkillMultiplier() * this.targetCount * insightMultiplier, stone.id, "craft_stone_attack");
+                        this.addDamage((params.attackDamage || 0) * this.targetCount * insightMultiplier, stone.id, "craft_stone_attack");
                         this.addMeter(stone.element, params.attackMeter || 0, stone.id);
                     });
                 }
@@ -1309,7 +1324,7 @@
             const params = stone.params;
             // 唤灵 1 级：召唤苍木树人时触发灵蕴增伤（先上 buff 再出伤，本次裂地崩也吃到增伤）。
             this.triggerSummonLingyunBuff(stone.id);
-            this.addDamage((params.damage || 0) * this.getVerdantGiantSkillMultiplier() * this.targetCount, stone.id, "machine_earth_rift");
+            this.addDamage((params.damage || 0) * this.getSummonBaseMultiplier() * this.targetCount, stone.id, "machine_earth_rift");
             // 5/5：裂地崩对命中的队友和敌方累加灵蕴值。
             if (stone.rank >= 5) this.addMeter(stone.element, params.meterAtRank5 || 0, stone.id);
             if (stone.rank >= 3) {
